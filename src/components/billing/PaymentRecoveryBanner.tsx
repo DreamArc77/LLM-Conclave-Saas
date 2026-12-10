@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, CreditCard, Loader2, RefreshCw, X } from 'lucide-react';
 import { useT } from '@/hooks/useT';
+import { useLocaleStore } from '@/stores/locale-store';
 import { interpolate } from '@/i18n';
 import {
   clearPendingCheckout,
@@ -18,7 +19,8 @@ interface StatusResponse {
   currency: string | null;
   packageId: string | null;
   paymentMethodType: string | null;
-  error: {
+  sessionUrl: string | null;
+  paymentError: {
     message: string | null;
     code: string | null;
     declineCode: string | null;
@@ -41,6 +43,7 @@ const METHOD_LABEL_KEY: Record<string, string> = {
  */
 export function PaymentRecoveryBanner() {
   const t = useT();
+  const locale = useLocaleStore((s) => s.locale);
   const [phase, setPhase] = useState<Phase>('idle');
   const [info, setInfo] = useState<StatusResponse | null>(null);
   const [starting, setStarting] = useState<'card' | 'retry' | null>(null);
@@ -72,7 +75,7 @@ export function PaymentRecoveryBanner() {
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('bad status'))))
       .then((data: StatusResponse & { error?: string }) => {
         if (cancelled) return;
-        if (!data || data.error) {
+        if (!data || typeof data.error === 'string') {
           setPhase('idle');
           return;
         }
@@ -103,14 +106,27 @@ export function PaymentRecoveryBanner() {
       if (!packageId) return;
 
       setStarting(method ?? 'retry');
+
+      // Reuse the existing open session when retrying without changing mode
+      // to avoid creating duplicate abandoned sessions.
+      if (!method && info?.status === 'open' && info.sessionUrl) {
+        savePendingCheckout({ sessionId: info.id, packageId, ts: Date.now() });
+        window.location.href = info.sessionUrl;
+        return;
+      }
+
       try {
         const res = await fetch('/api/billing/checkout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(method ? { packageId, paymentMethod: method } : { packageId }),
+          body: JSON.stringify(
+            method
+              ? { packageId, paymentMethod: method, locale }
+              : { packageId, locale }
+          ),
         });
         const data = (await res.json()) as { url?: string; sessionId?: string };
-        if (data.url) {
+        if (res.ok && data.url) {
           if (data.sessionId) {
             savePendingCheckout({ sessionId: data.sessionId, packageId, ts: Date.now() });
           }
@@ -122,7 +138,7 @@ export function PaymentRecoveryBanner() {
         setStarting(null);
       }
     },
-    [info]
+    [info, locale]
   );
 
   if (dismissed || phase === 'idle') return null;
@@ -158,12 +174,12 @@ export function PaymentRecoveryBanner() {
   }
 
   // --- Failed / abandoned ---
-  const failed = Boolean(info?.error);
+  const failed = Boolean(info?.paymentError);
   const rawReason =
-    info?.error?.message ||
-    info?.error?.declineCode ||
-    info?.error?.code ||
-    info?.error?.type ||
+    info?.paymentError?.message ||
+    info?.paymentError?.declineCode ||
+    info?.paymentError?.code ||
+    info?.paymentError?.type ||
     '';
   const methodKey = info?.paymentMethodType ? METHOD_LABEL_KEY[info.paymentMethodType] : undefined;
   const methodLabel = methodKey ? t(methodKey) : (info?.paymentMethodType ?? '');
@@ -246,7 +262,10 @@ export function PaymentRecoveryBanner() {
         </div>
 
         <button
-          onClick={() => setDismissed(true)}
+          onClick={() => {
+            clearPendingCheckout();
+            setDismissed(true);
+          }}
           className="p-1 rounded text-gray-500 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
           aria-label={t('billing.recoverDismiss')}
         >

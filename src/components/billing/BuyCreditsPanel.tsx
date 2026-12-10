@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { CREDIT_PACKAGES, totalCredits } from '@/config/credit-packages';
 import { AlertTriangle, X, Zap, Gift } from 'lucide-react';
 import { useT } from '@/hooks/useT';
@@ -22,7 +22,38 @@ export function BuyCreditsPanel({ payNoticeDismissed = false }: Props) {
   const isCapacitor = useIsCapacitor();
   const locale = useLocaleStore((s) => s.locale);
   const [loading, setLoading] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [noticeDismissed, setNoticeDismissed] = useState(payNoticeDismissed);
+
+  const handleBuy = useCallback(
+    async (packageId: string) => {
+      if (loading !== null) return;
+      setError(null);
+      setLoading(packageId);
+      try {
+        const res = await fetch('/api/billing/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ packageId, locale }),
+        });
+        const data = (await res.json()) as { url?: string; sessionId?: string; error?: string };
+        if (res.ok && data.url) {
+          // Remember the session so /account can detect a decline and guide the user.
+          if (data.sessionId) {
+            savePendingCheckout({ sessionId: data.sessionId, packageId, ts: Date.now() });
+          }
+          window.location.assign(data.url);
+          return;
+        }
+        setError(data.error || 'Unable to start checkout. Please try again.');
+        setLoading(null);
+      } catch {
+        setError('Network error. Please try again.');
+        setLoading(null);
+      }
+    },
+    [loading, locale]
+  );
 
   if (isCapacitor) {
     return (
@@ -34,27 +65,6 @@ export function BuyCreditsPanel({ payNoticeDismissed = false }: Props) {
       </div>
     );
   }
-
-  const handleBuy = async (packageId: string) => {
-    setLoading(packageId);
-    try {
-      const res = await fetch('/api/billing/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ packageId }),
-      });
-      const data = await res.json();
-      if (data.url) {
-        // Remember the session so /account can detect a decline and guide the user.
-        if (data.sessionId) {
-          savePendingCheckout({ sessionId: data.sessionId, packageId, ts: Date.now() });
-        }
-        window.location.href = data.url;
-      }
-    } finally {
-      setLoading(null);
-    }
-  };
 
   return (
     <div className="space-y-3">
@@ -82,6 +92,12 @@ export function BuyCreditsPanel({ payNoticeDismissed = false }: Props) {
           >
             <X className="w-3.5 h-3.5" />
           </button>
+        </div>
+      )}
+
+      {error && (
+        <div className="rounded-lg border border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+          {error}
         </div>
       )}
 
@@ -127,7 +143,7 @@ export function BuyCreditsPanel({ payNoticeDismissed = false }: Props) {
 
             <button
               onClick={() => handleBuy(pkg.id)}
-              disabled={loading === pkg.id}
+              disabled={loading !== null}
               className="mt-auto w-full py-2 px-3 rounded-lg text-sm font-medium bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white transition-colors"
             >
               {loading === pkg.id ? '...' : `$${pkg.priceUsd}`}

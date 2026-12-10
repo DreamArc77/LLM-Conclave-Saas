@@ -56,6 +56,26 @@ export async function GET(req: Request): Promise<Response> {
         : null;
 
     const err = paymentIntent?.last_payment_error ?? null;
+    const paymentMethodType =
+      paymentMethod?.type ??
+      err?.payment_method?.type ??
+      err?.payment_method_type ??
+      null;
+
+    const pmTypes = session.payment_method_types ?? [];
+    const sessionIsCardOnly = pmTypes.length === 1 && pmTypes[0] === 'card';
+    const hasWechatPay =
+      sessionIsCardOnly ||
+      session.metadata?.wechatPayClient === 'web' ||
+      pmTypes.includes('wechat_pay');
+
+    const canResumeSession =
+      session.status === 'open' &&
+      session.payment_status === 'unpaid' &&
+      Boolean(session.url) &&
+      hasWechatPay &&
+      session.expires_at * 1000 > Date.now() + 5 * 60 * 1000 &&
+      (!paymentIntent || paymentIntent.status === 'requires_payment_method');
 
     return Response.json({
       id: session.id,
@@ -64,8 +84,9 @@ export async function GET(req: Request): Promise<Response> {
       amountTotal: session.amount_total,
       currency: session.currency,
       packageId: session.metadata?.packageId ?? null,
-      paymentMethodType: paymentMethod?.type ?? null,
-      error: err
+      paymentMethodType,
+      sessionUrl: canResumeSession ? session.url : null,
+      paymentError: err
         ? {
             message: err.message ?? null,
             code: err.code ?? null,

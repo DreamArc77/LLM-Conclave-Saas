@@ -22,27 +22,32 @@ export async function POST(req: Request): Promise<Response> {
     return new Response(`Webhook Error: ${msg}`, { status: 400 });
   }
 
-  if (event.type === 'checkout.session.completed') {
+  if (
+    event.type === 'checkout.session.completed' ||
+    event.type === 'checkout.session.async_payment_succeeded'
+  ) {
     const session = event.data.object as import('stripe').Stripe.Checkout.Session;
     const { userId, credits } = session.metadata ?? {};
 
-    if (userId && credits) {
+    if (session.payment_status === 'paid' && userId && credits) {
       const creditsNum = parseInt(credits, 10);
-      const supabase = createAdminClient();
+      if (Number.isFinite(creditsNum) && creditsNum > 0) {
+        const supabase = createAdminClient();
 
-      const result = await addCreditsAtomic({
-        userId,
-        amount: creditsNum,
-        type: 'purchase',
-        description: `Purchased ${creditsNum} credits`,
-        stripePaymentIntentId: typeof session.payment_intent === 'string'
-          ? session.payment_intent
-          : session.payment_intent?.id ?? null,
-        supabase,
-      });
+        const result = await addCreditsAtomic({
+          userId,
+          amount: creditsNum,
+          type: 'purchase',
+          description: `Purchased ${creditsNum} credits`,
+          stripePaymentIntentId: typeof session.payment_intent === 'string'
+            ? session.payment_intent
+            : session.payment_intent?.id ?? null,
+          supabase,
+        });
 
-      if (!result.ok) {
-        console.error('[billing/webhook] addCreditsAtomic failed for user', userId);
+        if (!result.ok) {
+          console.error('[billing/webhook] addCreditsAtomic failed for user', userId);
+        }
       }
     }
   }
