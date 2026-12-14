@@ -18,7 +18,7 @@ function isValidRate(v: unknown, min: number, max: number): v is number {
 
 async function fetchFromErApi(): Promise<FxRates | null> {
   const res = await fetch('https://open.er-api.com/v6/latest/USD', {
-    next: { revalidate: 43200 },
+    cache: 'no-store',
     signal: AbortSignal.timeout(2500),
   });
   if (!res.ok) return null;
@@ -33,7 +33,7 @@ async function fetchFromErApi(): Promise<FxRates | null> {
 
 async function fetchFromFrankfurter(): Promise<FxRates | null> {
   const res = await fetch('https://api.frankfurter.app/latest?from=USD&to=CNY,JPY', {
-    next: { revalidate: 43200 },
+    cache: 'no-store',
     signal: AbortSignal.timeout(2500),
   });
   if (!res.ok) return null;
