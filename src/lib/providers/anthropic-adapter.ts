@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { isTruncatedFinishReason } from './truncation';
-import type { StreamParams, StreamResult } from './types';
+import type { ChatMessageItem, StreamParams, StreamResult } from './types';
 
 const DEFAULT_MAX_TOKENS = 8192;
 
@@ -35,9 +35,17 @@ export async function streamFromAnthropic({
 
   const finalMsg = await stream.finalMessage();
   if (onUsage && finalMsg.usage) {
+    const usageRaw = finalMsg.usage as unknown as {
+      input_tokens?: number;
+      output_tokens?: number;
+      cache_read_input_tokens?: number;
+      cache_creation_input_tokens?: number;
+    };
     onUsage({
-      inputTokens: finalMsg.usage.input_tokens,
-      outputTokens: finalMsg.usage.output_tokens,
+      inputTokens: usageRaw.input_tokens ?? 0,
+      outputTokens: usageRaw.output_tokens ?? 0,
+      cachedInputTokens: usageRaw.cache_read_input_tokens ?? 0,
+      cacheWriteTokens: usageRaw.cache_creation_input_tokens ?? 0,
     });
   }
 
@@ -50,20 +58,36 @@ export async function streamFromAnthropic({
   return result;
 }
 
-function normalizeForAnthropic(
-  messages: Array<{ role: string; content: string }>
-): Anthropic.MessageParam[] {
+function toAnthropicBlocks(msg: ChatMessageItem): Anthropic.TextBlockParam[] {
+  if (msg.parts && msg.parts.length > 0) {
+    return msg.parts.map((p) => ({
+      type: 'text' as const,
+      text: p.text,
+      ...(p.cacheControl ? { cache_control: { type: 'ephemeral' as const } } : {}),
+    }));
+  }
+  return [{ type: 'text' as const, text: msg.content }];
+}
+
+function normalizeForAnthropic(messages: ChatMessageItem[]): Anthropic.MessageParam[] {
   const result: Anthropic.MessageParam[] = [];
 
   for (const msg of messages) {
+    const hasParts = !!(msg.parts && msg.parts.length > 0);
     const last = result[result.length - 1];
     if (last && last.role === msg.role) {
-      // Merge consecutive same-role messages (e.g. multiple assistant responses)
-      last.content = (last.content as string) + '\n\n---\n\n' + msg.content;
+      if (Array.isArray(last.content) || hasParts) {
+        const existingBlocks: Anthropic.TextBlockParam[] = Array.isArray(last.content)
+          ? (last.content as Anthropic.TextBlockParam[])
+          : [{ type: 'text' as const, text: last.content as string }];
+        last.content = [...existingBlocks, ...toAnthropicBlocks(msg)];
+      } else {
+        last.content = (last.content as string) + '\n\n---\n\n' + msg.content;
+      }
     } else {
       result.push({
-        role: msg.role as 'user' | 'assistant',
-        content: msg.content,
+        role: msg.role,
+        content: hasParts ? toAnthropicBlocks(msg) : msg.content,
       });
     }
   }

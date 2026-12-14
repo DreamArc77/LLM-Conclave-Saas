@@ -62,14 +62,31 @@ export const INVITE_INVITER_BONUS = 350;
 export const INVITE_CODE_MAX_USES = 10;
 
 /**
- * Sum of all model input+output tokens in a single relay run, above which background
- * context compaction is triggered. For 3 models × 1 round, this corresponds to
- * ~10k tokens of actual context — keeping GPT-class input costs well within margin.
+ * Active uncompacted context token threshold after which post-relay background
+ * rolling compaction runs automatically (keeping the latest complete user turn
+ * verbatim and rolling strictly earlier turns into a structured summary).
  */
-export const COMPACT_TOKEN_THRESHOLD = 30000;
+export const COMPACT_TRIGGER_TOKENS = 8000;
 
-/** Number of most-recent messages to keep intact after compaction */
-export const COMPACT_KEEP_RECENT = 6;
+/**
+ * Server-side pre-relay guardrail threshold. If incoming `priorContext` exceeds
+ * this (e.g. legacy uncompacted session, rapid follow-up before background
+ * compaction finished, or page reload), `/api/relay` compacts synchronously
+ * before calling any debate model.
+ */
+export const SERVER_COMPACT_TRIGGER_TOKENS = 12000;
+
+/** Max verbatim tokens kept in the latest-turn hot window when splitting for compaction. */
+export const COMPACT_MAX_KEEP_TOKENS = 8000;
+
+/** Minimum recent messages kept intact if a single turn itself exceeds COMPACT_MAX_KEEP_TOKENS. */
+export const COMPACT_MIN_KEEP_MESSAGES = 4;
+
+/** Legacy alias kept for backwards compatibility. */
+export const COMPACT_TOKEN_THRESHOLD = COMPACT_TRIGGER_TOKENS;
+
+/** Legacy alias kept for backwards compatibility. */
+export const COMPACT_KEEP_RECENT = COMPACT_MIN_KEEP_MESSAGES;
 
 /**
  * Hard limit on debate rounds enforced server-side.

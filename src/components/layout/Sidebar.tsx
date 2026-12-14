@@ -28,6 +28,7 @@ export function Sidebar() {
   const relayStatus = useChatStore((s) => s.relay.status);
   const setActiveSession = useChatStore((s) => s.setActiveSession);
   const setMessages = useChatStore((s) => s.setMessages);
+  const clearMessages = useChatStore((s) => s.clearMessages);
   const isRelayRunning = relayStatus === 'running';
   const prevRelayStatus = useRef(relayStatus);
 
@@ -71,7 +72,7 @@ export function Sidebar() {
   const handleNewSession = () => {
     if (isRelayRunning) return;
     setActiveSession(null);
-    setMessages([]);
+    clearMessages();
     closeMobile();
   };
 
@@ -84,8 +85,17 @@ export function Sidebar() {
       const { messages } = await res.json();
       setMessages(messages ?? []);
     } else {
-      // Web sessions: use IndexedDB (always in sync, faster)
-      const messages = await getSessionMessages(sessionId);
+      // Web sessions: prefer IndexedDB (faster), fall back to Supabase on fresh devices
+      let messages = await getSessionMessages(sessionId);
+      if (isSaasClient && messages.length === 0) {
+        try {
+          const res = await fetch(`/api/sessions/${sessionId}/messages`);
+          if (res.ok) {
+            const data = await res.json();
+            messages = data.messages ?? [];
+          }
+        } catch { /* offline — keep local empty state */ }
+      }
       setMessages(messages);
     }
     closeMobile();

@@ -7,6 +7,7 @@ import { truncationNoteBilingual } from '@/lib/providers/truncation';
 import { isSaas } from '@/lib/flags';
 import { createServerClient, createAdminClient } from '@/lib/supabase/server';
 import { hasPaidAccess, isPresetLocked } from '@/lib/credits/access';
+import { estimateTokens, trimContextForBudget } from '@/lib/context/tokens';
 import type { ChatProxyRequest } from '@/types/api';
 
 export const dynamic = 'force-dynamic';
@@ -87,17 +88,22 @@ export async function POST(req: Request): Promise<Response> {
       const onFinish = (result: { truncated: boolean }) => {
         truncated = result.truncated;
       };
-      // Presets are platform-paid and capped; BYOK calls keep the provider default.
+      // Presets are platform-paid and capped on both input and output; BYOK calls keep provider defaults.
       const maxTokens = preset ? 24000 : undefined;
+      const effectiveMessages = preset
+        ? trimContextForBudget(messages, preset.maxInputTokens ?? 40000, {
+            systemPromptTokens: system ? estimateTokens(system) : 0,
+          }).messages
+        : messages;
       switch (provider) {
         case 'openai-compatible':
-          await streamFromOpenAI({ apiKey, baseUrl: baseUrl ?? undefined, model, system, messages, writeSSE, maxTokens, onFinish });
+          await streamFromOpenAI({ apiKey, baseUrl: baseUrl ?? undefined, model, system, messages: effectiveMessages, writeSSE, maxTokens, onFinish });
           break;
         case 'anthropic':
-          await streamFromAnthropic({ apiKey, baseUrl: baseUrl ?? undefined, model, system, messages, writeSSE, maxTokens, onFinish });
+          await streamFromAnthropic({ apiKey, baseUrl: baseUrl ?? undefined, model, system, messages: effectiveMessages, writeSSE, maxTokens, onFinish });
           break;
         case 'google-gemini':
-          await streamFromGemini({ apiKey, baseUrl: baseUrl ?? undefined, model, system, messages, writeSSE, maxTokens, onFinish });
+          await streamFromGemini({ apiKey, baseUrl: baseUrl ?? undefined, model, system, messages: effectiveMessages, writeSSE, maxTokens, onFinish });
           break;
         default:
           await writeSSE({ type: 'error', message: `Unknown provider: ${provider}` });

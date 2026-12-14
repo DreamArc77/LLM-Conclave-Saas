@@ -65,6 +65,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     defaultEnabled: true,
     freeTier: true,
     maxOutputTokens: 16000,
+    maxInputTokens: 48000,
     badge: 'Lite',
     agentMeta: { strengths: ['logical', 'concise', 'fast'], tier: 'lite' },
   },
@@ -79,6 +80,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     defaultEnabled: true,
     freeTier: true,
     maxOutputTokens: 12000,
+    maxInputTokens: 40000,
     badge: 'Balance',
     agentMeta: { strengths: ['analytical', 'creative', 'balanced'], tier: 'standard' },
   },
@@ -93,6 +95,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     defaultEnabled: true,
     freeTier: true,
     maxOutputTokens: 12000,
+    maxInputTokens: 36000,
     badge: 'Balance',
     agentMeta: { strengths: ['balanced', 'instruction-following', 'fast'], tier: 'standard' },
   },
@@ -106,6 +109,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     creditsPerRound: 195, // $2 / $10 per 1M — floor ≈ 194
     defaultEnabled: false,
     maxOutputTokens: 16000,
+    maxInputTokens: 40000,
     badge: 'Flagship',
     agentMeta: { strengths: ['deep-reasoning', 'multimodal', 'long-context'], tier: 'pro' },
   },
@@ -133,6 +137,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     creditsPerRound: 388, // $4 / $20 per 1M — floor ≈ 388 (raised from 335, which was below cost)
     defaultEnabled: false,
     maxOutputTokens: 12000,
+    maxInputTokens: 40000,
     badge: 'Flagship',
     agentMeta: { strengths: ['nuanced-reasoning', 'writing', 'safety'], tier: 'pro' },
   },
@@ -146,6 +151,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     creditsPerRound: 375, // $2 / $6 per 1M — floor ≈ 151
     defaultEnabled: false,
     maxOutputTokens: 24000,
+    maxInputTokens: 48000,
     badge: 'Flagship',
     agentMeta: { strengths: ['real-time-knowledge', 'wit', 'systems-thinking'], tier: 'pro' },
   },
@@ -160,6 +166,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     defaultEnabled: false,
     freeTier: true,
     maxOutputTokens: 12000,
+    maxInputTokens: 48000,
     badge: 'Balance',
     agentMeta: { strengths: ['multi-agent', 'coding', 'chinese'], tier: 'standard' },
   },
@@ -173,6 +180,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     creditsPerRound: 308, // $0.2403 / $8.4023 per 1M — floor ≈ 101
     defaultEnabled: false,
     maxOutputTokens: 16000,
+    maxInputTokens: 48000,
     badge: 'Balance',
     agentMeta: { strengths: ['long-context', 'research', 'coding'], tier: 'standard' },
   },
@@ -186,7 +194,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     creditsPerRound: 330, // $4 / $12 per 1M — floor ≈ 302
     defaultEnabled: false,
     maxOutputTokens: 12000,
-    maxInputTokens: 60000,
+    maxInputTokens: 36000,
     reasoningMaxTokens: 4096,
     badge: 'Flagship',
     agentMeta: { strengths: ['agentic', 'coding', 'chinese'], tier: 'pro' },

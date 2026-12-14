@@ -3,6 +3,7 @@ import { useConfigStore } from '@/stores/config-store';
 import { useChatStore } from '@/stores/chat-store';
 import { useLocaleStore } from '@/stores/locale-store';
 import { addMessage } from '@/lib/db/operations';
+import { buildEffectiveContext } from '@/lib/context/compaction-record';
 import { getMessages, interpolate } from '@/i18n';
 import type { ChatMessage, VoteCard, VoteResult } from '@/types/chat';
 
@@ -51,15 +52,18 @@ async function parseVoteStream(
 // /api/vote/prepare, then transitions to 'setup' phase.
 
 export async function prepareVoting(sessionId: string): Promise<void> {
-  const messages = useChatStore.getState().messages;
+  const chatState = useChatStore.getState();
+  const messages = chatState.messages;
   const locale = useLocaleStore.getState().locale;
 
   // Append a loading-state voting card message
   const voteCardId = `${sessionId}-vote-${nanoid(6)}`;
-  // Build conversation context (exclude system/error/compacted messages)
-  const convMessages = messages
-    .filter((m) => !m.isSystem && !m.isError && !m.isCompacted && !m.voteCard)
-    .map((m) => ({ role: m.role, content: m.content, displayName: m.displayName }));
+  // Include persisted rolling summary + uncompacted turns so voting reflects the full discussion
+  const convMessages = buildEffectiveContext(messages, sessionId, {
+    summary: chatState.compactedSummary,
+    untilTimestamp: chatState.compactedUntilTimestamp,
+    throughId: chatState.compactedThroughId,
+  });
   const query = messages.find((m) => m.role === 'user')?.content ?? '';
 
   const loadingMsg: ChatMessage = {
@@ -133,9 +137,11 @@ export async function runVoting(voteCardMessageId: string, sessionId: string): P
   }));
 
   const allMessages = chatStore.messages;
-  const convMessages = allMessages
-    .filter((m) => !m.isSystem && !m.isError && !m.isCompacted && !m.voteCard)
-    .map((m) => ({ role: m.role, content: m.content, displayName: m.displayName }));
+  const convMessages = buildEffectiveContext(allMessages, sessionId, {
+    summary: chatStore.compactedSummary,
+    untilTimestamp: chatStore.compactedUntilTimestamp,
+    throughId: chatStore.compactedThroughId,
+  });
   const query = allMessages.find((m) => m.role === 'user')?.content ?? '';
 
   // Transition to voting phase
@@ -164,7 +170,7 @@ export async function runVoting(voteCardMessageId: string, sessionId: string): P
     const res = await fetch('/api/vote/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ models, alternatives, context: convMessages, locale, sessionId }),
+      body: JSON.stringify({ models, alternatives, context: [], locale, sessionId }),
     });
 
     if (!res.ok || !res.body) throw new Error(`/api/vote/run failed: ${res.status}`);

@@ -3,7 +3,8 @@ import type { RelayUsageStats } from '@/types/chat';
 export type RelaySSEEvent =
   | { type: 'model_start'; modelIndex: number; displayName: string; round: number }
   | { type: 'content'; text: string }
-  | { type: 'model_done'; round: number; modelIndex: number; modelId: string; providerId: string; displayName: string; content: string; finished: boolean }
+  | { type: 'model_done'; round: number; modelIndex: number; modelId: string; providerId: string; displayName: string; content: string; finished: boolean; truncated?: boolean }
+  | { type: 'compaction_applied'; summary: string; throughTimestamp?: number; throughId?: string }
   | { type: 'summary_start' }
   | { type: 'summary_done'; markdown?: string; elapsedSec: number; filename: string; topic: string; usageStats?: RelayUsageStats }
   | { type: 'relay_done'; totalInputTokens?: number; totalOutputTokens?: number }

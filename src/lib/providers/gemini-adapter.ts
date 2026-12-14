@@ -49,7 +49,11 @@ export async function streamFromGemini({
 
     let chunkCount = 0;
     let finishReason: string | undefined;
-    let lastUsageMetadata: { promptTokenCount?: number; candidatesTokenCount?: number } | undefined;
+    let lastUsageMetadata: {
+      promptTokenCount?: number;
+      candidatesTokenCount?: number;
+      cachedContentTokenCount?: number;
+    } | undefined;
     for await (const chunk of response) {
       const text = chunk.text;
       if (text) {
@@ -66,6 +70,7 @@ export async function streamFromGemini({
       onUsage({
         inputTokens: lastUsageMetadata.promptTokenCount ?? 0,
         outputTokens: lastUsageMetadata.candidatesTokenCount ?? 0,
+        cachedInputTokens: lastUsageMetadata.cachedContentTokenCount ?? 0,
       });
     }
     console.log(`[Gemini] Stream completed: ${chunkCount} chunks`);

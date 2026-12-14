@@ -1,13 +1,14 @@
-import { PRESET_DEFINITIONS } from '@/config/preset-models';
-import { PROVIDER_REGISTRY } from '@/lib/providers/registry';
 import { streamFromOpenAI } from '@/lib/providers/openai-adapter';
 import { streamFromAnthropic } from '@/lib/providers/anthropic-adapter';
 import { streamFromGemini } from '@/lib/providers/gemini-adapter';
 import { requireApiUser } from '@/lib/auth/api-auth';
-import type { ProviderId } from '@/types/config';
+import { selectUtilityModel } from '@/lib/context/utility-model';
+import { trimContextForBudget } from '@/lib/context/tokens';
 import type { Locale } from '@/i18n';
 
 export const dynamic = 'force-dynamic';
+
+const VOTE_PREPARE_MAX_INPUT_TOKENS = 24000;
 
 interface PrepareRequest {
   messages: Array<{ role: 'user' | 'assistant'; content: string; displayName?: string }>;
@@ -81,37 +82,12 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json({ error: 'Missing messages or query' }, { status: 400 });
   }
 
-  // Select model (prefer Gemini Flash)
-  let apiKey: string | null = null;
-  let modelId = '';
-  let providerId = '';
-  let baseUrl: string | undefined;
+  const utilityModel = selectUtilityModel('vote-prepare');
+  if (!utilityModel) return Response.json({ error: 'No model available' }, { status: 503 });
 
-  const geminiPreset = PRESET_DEFINITIONS.find((p) => p.id === 'Gemini');
-  if (geminiPreset?.apiKey) {
-    apiKey = geminiPreset.apiKey;
-    modelId = geminiPreset.modelId;
-    providerId = geminiPreset.providerId;
-    baseUrl = geminiPreset.baseUrl;
-  } else {
-    for (const preset of PRESET_DEFINITIONS) {
-      if (preset.apiKey) {
-        apiKey = preset.apiKey;
-        modelId = preset.modelId;
-        providerId = preset.providerId;
-        baseUrl = preset.baseUrl;
-        break;
-      }
-    }
-  }
-
-  if (!apiKey) return Response.json({ error: 'No model available' }, { status: 503 });
-
-  const provider = PROVIDER_REGISTRY[providerId as ProviderId];
-  if (!provider) return Response.json({ error: 'Provider not found' }, { status: 503 });
-
+  const bounded = trimContextForBudget(messages, VOTE_PREPARE_MAX_INPUT_TOKENS, { locale });
   const userLabel = locale === 'en' ? 'User' : locale === 'ja' ? 'ユーザー' : '用户';
-  const conversation = messages
+  const conversation = bounded.messages
     .map((m) => `${m.role === 'user' ? userLabel : (m.displayName || 'AI')}:\n${m.content}`)
     .join('\n\n');
 
@@ -123,16 +99,15 @@ export async function POST(req: Request): Promise<Response> {
   };
 
   try {
-    const effectiveBaseUrl = baseUrl || provider.defaultBaseUrl;
-    switch (provider.protocol) {
+    switch (utilityModel.protocol) {
       case 'openai-compatible':
-        await streamFromOpenAI({ apiKey, baseUrl: effectiveBaseUrl, model: modelId, messages: [{ role: 'user', content: prompt }], writeSSE, maxTokens: 2048 });
+        await streamFromOpenAI({ apiKey: utilityModel.apiKey, baseUrl: utilityModel.baseUrl, model: utilityModel.modelId, messages: [{ role: 'user', content: prompt }], writeSSE, maxTokens: 2048 });
         break;
       case 'anthropic':
-        await streamFromAnthropic({ apiKey, baseUrl: effectiveBaseUrl, model: modelId, messages: [{ role: 'user', content: prompt }], writeSSE, maxTokens: 2048 });
+        await streamFromAnthropic({ apiKey: utilityModel.apiKey, baseUrl: utilityModel.baseUrl, model: utilityModel.modelId, messages: [{ role: 'user', content: prompt }], writeSSE, maxTokens: 2048 });
         break;
       case 'google-gemini':
-        await streamFromGemini({ apiKey, baseUrl: effectiveBaseUrl, model: modelId, messages: [{ role: 'user', content: prompt }], writeSSE, maxTokens: 2048 });
+        await streamFromGemini({ apiKey: utilityModel.apiKey, baseUrl: utilityModel.baseUrl, model: utilityModel.modelId, messages: [{ role: 'user', content: prompt }], writeSSE, maxTokens: 2048 });
         break;
       default:
         throw new Error('Unknown provider protocol');

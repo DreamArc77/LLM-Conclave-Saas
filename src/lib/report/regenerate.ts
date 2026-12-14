@@ -1,11 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import { PRESET_DEFINITIONS } from '@/config/preset-models';
-import { PROVIDER_REGISTRY } from '@/lib/providers/registry';
 import { truncationNote } from '@/lib/providers/truncation';
 import { streamFromOpenAI } from '@/lib/providers/openai-adapter';
 import { streamFromAnthropic } from '@/lib/providers/anthropic-adapter';
 import { streamFromGemini } from '@/lib/providers/gemini-adapter';
+import { selectUtilityModel } from '@/lib/context/utility-model';
+import { trimContextForBudget } from '@/lib/context/tokens';
 import {
   getUserRoleLabel,
   getParticipantSeparator,
@@ -17,7 +17,9 @@ import {
   getSummaryPromptFull,
 } from '@/i18n/prompts';
 import type { Locale } from '@/i18n';
-import type { ProviderId } from '@/types/config';
+
+const REPORT_MAX_INPUT_TOKENS = 48000;
+
 export interface ConvMessage {
   role: 'user' | 'assistant';
   content: string;
@@ -33,36 +35,8 @@ export async function generateReportMarkdown(
   query: string,
   locale: Locale,
 ): Promise<string> {
-  // Model selection: prefer Gemini Flash, fall back to first available preset
-  let summaryApiKey: string | null = null;
-  let summaryModelId = '';
-  let summaryProviderId = '';
-  let summaryBaseUrl: string | undefined;
-
-  const geminiPreset = PRESET_DEFINITIONS.find((p) => p.id === 'Gemini');
-  if (geminiPreset?.apiKey) {
-    summaryApiKey = geminiPreset.apiKey;
-    summaryModelId = geminiPreset.modelId;
-    summaryProviderId = geminiPreset.providerId;
-    summaryBaseUrl = geminiPreset.baseUrl;
-  } else {
-    for (const preset of PRESET_DEFINITIONS) {
-      if (preset.apiKey) {
-        summaryApiKey = preset.apiKey;
-        summaryModelId = preset.modelId;
-        summaryProviderId = preset.providerId;
-        summaryBaseUrl = preset.baseUrl;
-        break;
-      }
-    }
-  }
-
-  if (!summaryApiKey) throw new Error('No model available for report generation');
-
-  const provider = PROVIDER_REGISTRY[summaryProviderId as ProviderId];
-  if (!provider) throw new Error('Provider not found');
-
-  const baseUrl = summaryBaseUrl || provider.defaultBaseUrl;
+  const utilityModel = selectUtilityModel('report');
+  if (!utilityModel) throw new Error('No model available for report generation');
 
   // Load locale-specific template
   let templateContent: string;
@@ -78,7 +52,8 @@ export async function generateReportMarkdown(
   const separator = getParticipantSeparator(locale);
   const dateLocale = getDateLocaleString(locale);
 
-  const conversation = fullContext
+  const bounded = trimContextForBudget(fullContext, REPORT_MAX_INPUT_TOKENS, { locale });
+  const conversation = bounded.messages
     .map((m) => `${m.role === 'user' ? userLabel : (m.displayName || 'AI')}:\n${m.content}`)
     .join('\n\n');
 
@@ -124,22 +99,22 @@ export async function generateReportMarkdown(
     const onFinish = (result: { truncated: boolean }) => {
       truncated = result.truncated;
     };
-    switch (provider.protocol) {
+    switch (utilityModel.protocol) {
       case 'openai-compatible':
         await streamFromOpenAI({
-          apiKey: summaryApiKey, baseUrl, model: summaryModelId,
+          apiKey: utilityModel.apiKey, baseUrl: utilityModel.baseUrl, model: utilityModel.modelId,
           messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens, onFinish,
         });
         break;
       case 'anthropic':
         await streamFromAnthropic({
-          apiKey: summaryApiKey, baseUrl, model: summaryModelId,
+          apiKey: utilityModel.apiKey, baseUrl: utilityModel.baseUrl, model: utilityModel.modelId,
           messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens, onFinish,
         });
         break;
       case 'google-gemini':
         await streamFromGemini({
-          apiKey: summaryApiKey, baseUrl, model: summaryModelId,
+          apiKey: utilityModel.apiKey, baseUrl: utilityModel.baseUrl, model: utilityModel.modelId,
           messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens, onFinish,
         });
         break;

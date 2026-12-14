@@ -10,6 +10,7 @@ import { useIsCapacitor } from '@/hooks/useIsWebView';
 import { generatePDFBlob, generatePNGBlob } from '@/lib/export/pdf-export';
 import { prepareVoting } from '@/lib/vote/vote-engine';
 import { ReportPanel } from '@/components/chat/ReportPanel';
+import { buildEffectiveContext } from '@/lib/context/compaction-record';
 import type { ChatMessage } from '@/types/chat';
 import type { Locale } from '@/i18n';
 
@@ -100,12 +101,15 @@ export function SystemBubble({ message }: SystemBubbleProps) {
         effectiveMarkdown = markdownCache[locale]!;
       } else {
         try {
+          const chatState = useChatStore.getState();
           const body = isSaas
             ? { sessionId: message.sessionId, locale }
             : {
-                messages: messages
-                  .filter((m) => !m.isSystem && !m.isError && !m.isCompacted)
-                  .map((m) => ({ role: m.role, content: m.content, displayName: m.displayName })),
+                messages: buildEffectiveContext(messages, message.sessionId, {
+                  summary: chatState.compactedSummary,
+                  untilTimestamp: chatState.compactedUntilTimestamp,
+                  throughId: chatState.compactedThroughId,
+                }),
                 query: messages.find((m) => m.role === 'user')?.content ?? '',
                 locale,
               };

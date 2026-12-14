@@ -1,12 +1,22 @@
+export interface ContentPart {
+  text: string;
+  /** Place an ephemeral prompt cache breakpoint after this text block when supported. */
+  cacheControl?: boolean;
+}
+
 export interface ChatMessageItem {
   role: 'user' | 'assistant';
   content: string;
   displayName?: string;
+  /** Optional structured text blocks for explicit provider-side prompt caching. */
+  parts?: ContentPart[];
 }
 
 export interface UsageData {
   inputTokens: number;
   outputTokens: number;
+  cachedInputTokens?: number;
+  cacheWriteTokens?: number;
 }
 
 export interface StreamResult {

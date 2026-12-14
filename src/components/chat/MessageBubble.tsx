@@ -5,6 +5,7 @@ import { AiBubble } from './AiBubble';
 import { ErrorBubble } from './ErrorBubble';
 import { SystemBubble } from './SystemBubble';
 import { VotingBubble } from './VotingBubble';
+import { isCompactionRecord } from '@/lib/context/compaction-record';
 import type { ChatMessage } from '@/types/chat';
 
 interface MessageBubbleProps {
@@ -12,6 +13,10 @@ interface MessageBubbleProps {
 }
 
 export function MessageBubble({ message }: MessageBubbleProps) {
+  if (isCompactionRecord(message)) {
+    return null;
+  }
+
   if (message.voteCard) {
     return <VotingBubble message={message} />;
   }

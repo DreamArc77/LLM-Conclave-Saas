@@ -9,32 +9,123 @@ import { parseRelayStream } from './stream-parser';
 import type { RelaySSEEvent } from './stream-parser';
 import type { ChatMessage } from '@/types/chat';
 import type { ProviderId } from '@/types/config';
-import { COMPACT_TOKEN_THRESHOLD, COMPACT_KEEP_RECENT } from '@/config/credit-packages';
+import {
+  COMPACT_TRIGGER_TOKENS,
+  COMPACT_MAX_KEEP_TOKENS,
+  COMPACT_MIN_KEEP_MESSAGES,
+} from '@/config/credit-packages';
+import {
+  buildEffectiveContext,
+  createCompactionRecord,
+  extractCompactionState,
+  getUncompactedMessages,
+} from '@/lib/context/compaction-record';
+import {
+  estimateMessagesTokens,
+  estimateTokens,
+  splitForRollingCompaction,
+} from '@/lib/context/tokens';
 
 const ACTIVE_RELAY_KEY = 'activeRelay';
+const compactingSessions = new Set<string>();
 
 // ---------------------------------------------------------------------------
-// Background context compaction — triggered after relay if token count is high
+// Background rolling compaction — triggered after relay when active context
+// crosses COMPACT_TRIGGER_TOKENS (8,000 tokens). Keeps the latest complete
+// user turn verbatim and merges strictly earlier turns into a persisted summary.
 // ---------------------------------------------------------------------------
 
 async function triggerBackgroundCompaction(sessionId: string): Promise<void> {
-  const messages = useChatStore.getState().messages.filter(
-    (m) => !m.isSystem && !m.isError && !m.isCompacted
-  );
-  if (messages.length === 0) return;
+  if (compactingSessions.has(sessionId)) return;
 
-  const res = await fetch('/api/compact', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages }),
+  const state = useChatStore.getState();
+  if (state.activeSessionId !== sessionId) return;
+
+  const compaction = {
+    summary: state.compactedSummary,
+    untilTimestamp: state.compactedUntilTimestamp,
+    throughId: state.compactedThroughId,
+  };
+
+  const uncompacted = getUncompactedMessages(state.messages, sessionId, compaction);
+  if (uncompacted.length < 3) return;
+
+  const activeTokens =
+    (compaction.summary ? estimateTokens(compaction.summary) + 12 : 0) +
+    estimateMessagesTokens(uncompacted);
+
+  if (activeTokens < COMPACT_TRIGGER_TOKENS) return;
+
+  const split = splitForRollingCompaction(uncompacted, {
+    minKeepMessages: COMPACT_MIN_KEEP_MESSAGES,
+    maxKeepTokens: COMPACT_MAX_KEEP_TOKENS,
+    minCompactMessages: 2,
   });
+  if (!split) return;
 
-  if (res.ok) {
-    const { summary } = await res.json() as { summary: string };
-    if (summary) {
-      useChatStore.getState().applyCompaction(summary, COMPACT_KEEP_RECENT);
-      console.log(`[Relay] Context compacted for session ${sessionId}`);
+  // Skip tiny prefixes when there is no prior summary yet
+  if (!compaction.summary && estimateMessagesTokens(split.toCompact) < 1500) return;
+
+  compactingSessions.add(sessionId);
+  try {
+    const locale = useLocaleStore.getState().locale;
+    // Provide a BYOK fallback model for self-hosted OSS mode (ignored by server for presets)
+    const byokModel = useConfigStore
+      .getState()
+      .getEnabledModels()
+      .find((m) => !m.isPreset && !!m.apiKey);
+
+    const res = await fetch('/api/compact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        existingSummary: compaction.summary,
+        messages: split.toCompact.map((m) => ({
+          role: m.role,
+          content: m.content,
+          displayName: m.displayName,
+        })),
+        locale,
+        ...(byokModel
+          ? {
+              fallbackModel: {
+                id: byokModel.id,
+                modelId: byokModel.modelId,
+                providerId: byokModel.providerId,
+                displayName: byokModel.displayName || byokModel.modelId,
+                apiKey: byokModel.apiKey,
+                isPreset: false,
+                baseUrl: byokModel.baseUrl || undefined,
+              },
+            }
+          : {}),
+      }),
+    });
+
+    if (!res.ok) return;
+    const { summary } = (await res.json()) as { summary?: string };
+    if (!summary?.trim()) return;
+
+    // Persist to IndexedDB + Supabase so compaction survives reloads & session switches
+    const record = createCompactionRecord(
+      sessionId,
+      summary.trim(),
+      split.throughTimestamp,
+      split.throughId ?? null
+    );
+    await addMessage(record);
+
+    // Only update in-memory Zustand store if user is still viewing this exact session
+    if (useChatStore.getState().activeSessionId === sessionId) {
+      useChatStore
+        .getState()
+        .setCompactionState(summary.trim(), split.throughTimestamp, split.throughId ?? null);
     }
+    console.log(
+      `[Relay] Context compacted for session ${sessionId}: archived=${split.toCompact.length} kept=${split.toKeep.length}`
+    );
+  } finally {
+    compactingSessions.delete(sessionId);
   }
 }
 
@@ -150,15 +241,27 @@ function createEventProcessor(sessionId: string, existingIds: Set<string>, relay
         break;
       }
 
+      case 'compaction_applied': {
+        if (event.summary?.trim()) {
+          const throughTs = event.throughTimestamp ?? Date.now();
+          const throughId = event.throughId ?? null;
+          const record = createCompactionRecord(sessionId, event.summary.trim(), throughTs, throughId);
+          await addMessage(record);
+          if (useChatStore.getState().activeSessionId === sessionId) {
+            useChatStore.getState().setCompactionState(event.summary.trim(), throughTs, throughId);
+          }
+        }
+        break;
+      }
+
       case 'relay_done': {
         relayHasEnded = true;
         localStorage.removeItem(ACTIVE_RELAY_KEY);
         useChatStore.getState().completeRelay();
         window.dispatchEvent(new CustomEvent('credits-changed'));
-        const totalTokens = (event.totalInputTokens ?? 0) + (event.totalOutputTokens ?? 0);
-        if (totalTokens > COMPACT_TOKEN_THRESHOLD) {
-          triggerBackgroundCompaction(sessionId).catch(() => {});
-        }
+        // Check active uncompacted context against COMPACT_TRIGGER_TOKENS (8,000)
+        // and silently pre-compact in the background for zero-latency follow-ups.
+        triggerBackgroundCompaction(sessionId).catch(() => {});
         // Append "conclude discussion" prompt so the user can start the voting/decision phase
         const concludeId = `${sessionId}-${relayRunId}-conclude`;
         if (!existingIds.has(concludeId)) {
@@ -290,23 +393,19 @@ export async function executeRelay(
     console.error('[Relay] Failed to save user message:', err)
   );
 
-  // Build prior context from existing messages (exclude the one just added)
-  const existingMessages = useChatStore.getState().messages;
-  const { compactedSummary } = useChatStore.getState();
-  let priorContext: Array<{ role: 'user' | 'assistant'; content: string; displayName?: string }>;
-  if (compactedSummary) {
-    const recent = existingMessages.filter(
-      (m) => m.sessionId === currentSessionId && !m.isCompacted && !m.isSystem && !m.isError && m.id !== userMsg.id
-    );
-    priorContext = [
-      { role: 'user', content: compactedSummary, displayName: '[Prior Summary]' },
-      ...recent.map((m) => ({ role: m.role, content: m.content, displayName: m.displayName })),
-    ];
-  } else {
-    priorContext = existingMessages
-      .filter((m) => m.sessionId === currentSessionId && m.id !== userMsg.id && !m.isError && !m.isSystem)
-      .map((m) => ({ role: m.role, content: m.content, displayName: m.displayName }));
-  }
+  // Build prior context from persisted compaction summary + uncompacted recent turns
+  const chatState = useChatStore.getState();
+  const existingMessages = chatState.messages;
+  const priorContext = buildEffectiveContext(
+    existingMessages,
+    currentSessionId,
+    {
+      summary: chatState.compactedSummary,
+      untilTimestamp: chatState.compactedUntilTimestamp,
+      throughId: chatState.compactedThroughId,
+    },
+    userMsg.id
+  );
 
   const models = enabledModels.map((m) => ({
     id: m.id,
@@ -427,18 +526,27 @@ export async function executeRelay(
 // ---------------------------------------------------------------------------
 
 export async function reconnectRelay(sessionId: string): Promise<void> {
-  // Load existing messages from IndexedDB so duplicate detection works
+  // Load existing messages (including persisted compaction state) from IndexedDB
   const existing = await getSessionMessages(sessionId);
-  const existingIds = new Set(existing.map((m) => m.id));
+  const { compaction, visibleMessages } = extractCompactionState(existing);
+  const existingIds = new Set(visibleMessages.map((m) => m.id));
 
-  // Ensure existing messages are in the Zustand store (needed after page reload)
+  useChatStore.getState().setActiveSession(sessionId);
   const storeIds = new Set(useChatStore.getState().messages.map((m) => m.id));
-  for (const msg of existing) {
-    if (!storeIds.has(msg.id)) {
-      useChatStore.getState().appendMessage(msg);
+  if (storeIds.size === 0) {
+    useChatStore.getState().setMessages(existing);
+  } else {
+    for (const msg of visibleMessages) {
+      if (!storeIds.has(msg.id)) {
+        useChatStore.getState().appendMessage(msg);
+      }
+    }
+    if (compaction.summary) {
+      useChatStore
+        .getState()
+        .setCompactionState(compaction.summary, compaction.untilTimestamp, compaction.throughId);
     }
   }
-  useChatStore.getState().setActiveSession(sessionId);
 
   const abortController = new AbortController();
   useChatStore.getState().setAbortController(abortController);

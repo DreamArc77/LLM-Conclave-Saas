@@ -1,6 +1,11 @@
 'use client';
 
 import { create } from 'zustand';
+import {
+  decodeCompactionWatermark,
+  extractCompactionState,
+  isCompactionRecord,
+} from '@/lib/context/compaction-record';
 import type { ChatMessage, RelayStatus } from '@/types/chat';
 
 interface RelayState {
@@ -18,6 +23,8 @@ interface ChatState {
   relay: RelayState;
   messages: ChatMessage[];
   compactedSummary: string | null;
+  compactedUntilTimestamp: number | null;
+  compactedThroughId: string | null;
 
   setActiveSession: (sessionId: string | null) => void;
   setMessages: (messages: ChatMessage[]) => void;
@@ -32,7 +39,11 @@ interface ChatState {
   setAbortController: (ac: AbortController | null) => void;
   updateMessage: (id: string, updates: Partial<ChatMessage>) => void;
   clearMessages: () => void;
-  applyCompaction: (summary: string, keepRecentN: number) => void;
+  setCompactionState: (
+    summary: string | null,
+    untilTimestamp: number | null,
+    throughId: string | null
+  ) => void;
 }
 
 const initialRelay: RelayState = {
@@ -50,13 +61,43 @@ export const useChatStore = create<ChatState>()((set) => ({
   relay: { ...initialRelay },
   messages: [],
   compactedSummary: null,
+  compactedUntilTimestamp: null,
+  compactedThroughId: null,
 
-  setActiveSession: (sessionId) => set({ activeSessionId: sessionId }),
+  setActiveSession: (sessionId) =>
+    set((state) =>
+      sessionId === state.activeSessionId
+        ? { activeSessionId: sessionId }
+        : {
+            activeSessionId: sessionId,
+            compactedSummary: null,
+            compactedUntilTimestamp: null,
+            compactedThroughId: null,
+          }
+    ),
 
-  setMessages: (messages) => set({ messages }),
+  setMessages: (messages) => {
+    const { compaction, visibleMessages } = extractCompactionState(messages);
+    set({
+      messages: visibleMessages,
+      compactedSummary: compaction.summary,
+      compactedUntilTimestamp: compaction.untilTimestamp,
+      compactedThroughId: compaction.throughId,
+    });
+  },
 
   appendMessage: (message) =>
-    set((state) => ({ messages: [...state.messages, message] })),
+    set((state) => {
+      if (isCompactionRecord(message)) {
+        const meta = decodeCompactionWatermark(message.modelId);
+        return {
+          compactedSummary: message.content || null,
+          compactedUntilTimestamp: meta.untilTimestamp,
+          compactedThroughId: meta.throughId,
+        };
+      }
+      return { messages: [...state.messages, message] };
+    }),
 
   updateStreamingContent: (content) =>
     set((state) => ({
@@ -116,20 +157,18 @@ export const useChatStore = create<ChatState>()((set) => ({
       messages: state.messages.map((m) => (m.id === id ? { ...m, ...updates } : m)),
     })),
 
-  clearMessages: () => set({ messages: [], compactedSummary: null }),
+  clearMessages: () =>
+    set({
+      messages: [],
+      compactedSummary: null,
+      compactedUntilTimestamp: null,
+      compactedThroughId: null,
+    }),
 
-  applyCompaction: (summary, keepRecentN) =>
-    set((state) => {
-      const eligible = state.messages.filter(
-        (m) => !m.isSystem && !m.isError && !m.isCompacted
-      );
-      const toCompact = eligible.slice(0, -keepRecentN);
-      const ids = new Set(toCompact.map((m) => m.id));
-      return {
-        compactedSummary: summary,
-        messages: state.messages.map((m) =>
-          ids.has(m.id) ? { ...m, isCompacted: true } : m
-        ),
-      };
+  setCompactionState: (summary, untilTimestamp, throughId) =>
+    set({
+      compactedSummary: summary,
+      compactedUntilTimestamp: untilTimestamp,
+      compactedThroughId: throughId,
     }),
 }));

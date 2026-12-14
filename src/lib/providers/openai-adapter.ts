@@ -1,9 +1,43 @@
 import OpenAI from 'openai';
 import { isTruncatedFinishReason } from './truncation';
-import type { StreamParams, StreamResult } from './types';
+import type { ChatMessageItem, StreamParams, StreamResult } from './types';
 
 /** OpenRouter-only reasoning controls, not part of the OpenAI SDK type. */
 type OpenRouterReasoning = { max_tokens?: number };
+
+type OpenRouterTextPart = {
+  type: 'text';
+  text: string;
+  cache_control?: { type: 'ephemeral' };
+};
+
+/**
+ * Explicit `cache_control` blocks are required by OpenRouter for Anthropic Claude
+ * models. Google Gemini (2.5+/3.8/4), OpenAI, DeepSeek, Grok, and Qwen all perform
+ * automatic implicit prefix caching on plain string messages with zero format risk.
+ */
+function supportsExplicitOpenRouterCache(baseUrl: string | null | undefined, model: string): boolean {
+  if (!baseUrl || !baseUrl.includes('openrouter.ai')) return false;
+  return model.toLowerCase().startsWith('anthropic/');
+}
+
+function formatMessageForOpenAI(
+  m: ChatMessageItem,
+  useExplicitCacheBlocks: boolean
+): OpenAI.Chat.Completions.ChatCompletionMessageParam {
+  if (useExplicitCacheBlocks && m.parts && m.parts.length > 0 && m.role === 'user') {
+    const contentParts: OpenRouterTextPart[] = m.parts.map((p) => ({
+      type: 'text',
+      text: p.text,
+      ...(p.cacheControl ? { cache_control: { type: 'ephemeral' as const } } : {}),
+    }));
+    return {
+      role: 'user',
+      content: contentParts as unknown as OpenAI.Chat.Completions.ChatCompletionContentPart[],
+    };
+  }
+  return { role: m.role, content: m.content };
+}
 
 export async function streamFromOpenAI({
   apiKey,
@@ -22,22 +56,42 @@ export async function streamFromOpenAI({
     baseURL: baseUrl || 'https://api.openai.com/v1',
   });
 
-  const fullMessages = system
-    ? [{ role: 'system' as const, content: system }, ...messages.map((m) => ({ role: m.role, content: m.content }))]
-    : messages.map((m) => ({ role: m.role, content: m.content }));
-
-  const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming & {
+  const buildParams = (enableCacheBlocks: boolean): OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming & {
     reasoning?: OpenRouterReasoning;
-  } = {
-    model,
-    messages: fullMessages,
-    stream: true,
-    ...(onUsage ? { stream_options: { include_usage: true } } : {}),
-    ...(maxTokens ? { max_tokens: maxTokens } : {}),
-    ...(reasoningMaxTokens ? { reasoning: { max_tokens: reasoningMaxTokens } } : {}),
+  } => {
+    const formattedMessages = messages.map((m) =>
+      formatMessageForOpenAI(m, enableCacheBlocks)
+    );
+    const fullMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = system
+      ? [{ role: 'system' as const, content: system }, ...formattedMessages]
+      : formattedMessages;
+    return {
+      model,
+      messages: fullMessages,
+      stream: true,
+      ...(onUsage ? { stream_options: { include_usage: true } } : {}),
+      ...(maxTokens ? { max_tokens: maxTokens } : {}),
+      ...(reasoningMaxTokens ? { reasoning: { max_tokens: reasoningMaxTokens } } : {}),
+    };
   };
 
-  const stream = await client.chat.completions.create(params);
+  const useExplicitCacheBlocks =
+    supportsExplicitOpenRouterCache(baseUrl, model) &&
+    messages.some((m) => !!(m.parts && m.parts.length > 0 && m.role === 'user'));
+
+  let stream: AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>;
+  try {
+    stream = await client.chat.completions.create(buildParams(useExplicitCacheBlocks));
+  } catch (err) {
+    // Safety fallback: if an upstream provider rejects cache_control block syntax with 400,
+    // retry seamlessly with standard plain-string messages so user debates never fail.
+    const status = (err as { status?: number })?.status;
+    if (useExplicitCacheBlocks && status === 400) {
+      stream = await client.chat.completions.create(buildParams(false));
+    } else {
+      throw err;
+    }
+  }
 
   let finishReason: string | undefined;
   for await (const chunk of stream) {
@@ -48,9 +102,24 @@ export async function streamFromOpenAI({
     const reason = chunk.choices?.[0]?.finish_reason;
     if (reason) finishReason = reason;
     if (chunk.usage && onUsage) {
+      const usageRaw = chunk.usage as unknown as {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
+        cache_read_input_tokens?: number;
+        cache_creation_input_tokens?: number;
+      };
       onUsage({
-        inputTokens: chunk.usage.prompt_tokens,
-        outputTokens: chunk.usage.completion_tokens,
+        inputTokens: usageRaw.prompt_tokens ?? 0,
+        outputTokens: usageRaw.completion_tokens ?? 0,
+        cachedInputTokens:
+          usageRaw.prompt_tokens_details?.cached_tokens ??
+          usageRaw.cache_read_input_tokens ??
+          0,
+        cacheWriteTokens:
+          usageRaw.prompt_tokens_details?.cache_write_tokens ??
+          usageRaw.cache_creation_input_tokens ??
+          0,
       });
     }
   }

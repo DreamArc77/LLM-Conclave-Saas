@@ -2,10 +2,17 @@ import { createAdminClient } from '@/lib/supabase/server';
 import { isSaas } from '@/lib/flags';
 import { requireApiUser } from '@/lib/auth/api-auth';
 import { generateReportMarkdown } from '@/lib/report/regenerate';
+import {
+  COMPACTION_RECORD_MARKER,
+  decodeCompactionWatermark,
+} from '@/lib/context/compaction-record';
+import { COMPACTION_SUMMARY_LABEL, estimateMessagesTokens } from '@/lib/context/tokens';
 import type { ConvMessage } from '@/lib/report/regenerate';
 import type { Locale } from '@/i18n';
 
 export const dynamic = 'force-dynamic';
+
+const REPORT_USE_SUMMARY_THRESHOLD = 36000;
 
 /**
  * POST /api/report/regenerate
@@ -42,26 +49,52 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const admin = createAdminClient();
-    const query = admin
+    const baseQuery = admin
       .from('chat_messages')
-      .select('role, content, display_name')
-      .eq('session_id', sessionId)
-      .eq('is_system', false);
+      .select('id, role, content, display_name, model_id, timestamp, is_system')
+      .eq('session_id', sessionId);
     const scopedQuery = isSaas && auth.userId
-      ? query.eq('user_id', auth.userId)
-      : query;
-    const { data: msgs } = await scopedQuery.order('created_at', { ascending: true });
+      ? baseQuery.eq('user_id', auth.userId)
+      : baseQuery;
+    const { data: rows } = await scopedQuery.order('timestamp', { ascending: true });
 
-    if (!msgs || msgs.length === 0) {
+    const rawConv = (rows ?? []).filter((r) => !r.is_system);
+    if (rawConv.length === 0) {
       return Response.json({ error: 'No messages found' }, { status: 404 });
     }
 
-    fullContext = msgs.map((m) => ({
+    originalQuery = (rawConv.find((m) => m.role === 'user')?.content as string) ?? '';
+    const allConv: ConvMessage[] = rawConv.map((m) => ({
       role: m.role as 'user' | 'assistant',
       content: m.content as string,
       displayName: (m.display_name as string | null) ?? undefined,
     }));
-    originalQuery = (msgs.find((m) => m.role === 'user')?.content as string) ?? '';
+
+    // If raw history is very long and a persisted rolling summary exists, prefer
+    // `[summary + post-watermark turns]` so early discussion is preserved concisely.
+    const compactRow = (rows ?? []).find(
+      (r) => r.is_system && r.display_name === COMPACTION_RECORD_MARKER && r.content
+    );
+    if (compactRow && estimateMessagesTokens(allConv) > REPORT_USE_SUMMARY_THRESHOLD) {
+      const meta = decodeCompactionWatermark(compactRow.model_id as string | null);
+      let recentRows = rawConv;
+      if (meta.throughId) {
+        const idx = rawConv.findIndex((r) => r.id === meta.throughId);
+        if (idx !== -1) recentRows = rawConv.slice(idx + 1);
+      } else if (meta.untilTimestamp !== null) {
+        recentRows = rawConv.filter((r) => Number(r.timestamp) > meta.untilTimestamp!);
+      }
+      fullContext = [
+        { role: 'user', content: compactRow.content as string, displayName: COMPACTION_SUMMARY_LABEL },
+        ...recentRows.map((m) => ({
+          role: m.role as 'user' | 'assistant',
+          content: m.content as string,
+          displayName: (m.display_name as string | null) ?? undefined,
+        })),
+      ];
+    } else {
+      fullContext = allConv;
+    }
   } else if (Array.isArray(messages) && typeof query === 'string') {
     // Non-SaaS: client provides messages directly
     if (isSaas) {

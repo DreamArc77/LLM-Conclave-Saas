@@ -14,6 +14,15 @@ import { streamFromAnthropic } from '@/lib/providers/anthropic-adapter';
 import { streamFromGemini } from '@/lib/providers/gemini-adapter';
 import { MAX_ROUNDS_HARD_LIMIT } from '@/config/credit-packages';
 import {
+  estimateTokens,
+  trimContextForBudget,
+  truncateOversizedText,
+  type ContextMessage,
+} from '@/lib/context/tokens';
+import { compactPriorContextIfNeeded } from '@/lib/context/compaction';
+import { buildDebatePromptMessages, type CompletedRound } from '@/lib/context/prompt-blocks';
+import { selectUtilityModel } from '@/lib/context/utility-model';
+import {
   getDebateSystemPrompt,
   getUserRoleLabel,
   getParticipantSeparator,
@@ -23,9 +32,6 @@ import {
   getTokensLabel,
   getCreditCostLabel,
   getSummaryPromptFull,
-  getInitialPropositionLabel,
-  getCurrentDiscussionLabel,
-  getSelfLabel,
 } from '@/i18n/prompts';
 import type { Locale } from '@/i18n';
 import type { ProviderId } from '@/types/config';
@@ -37,8 +43,12 @@ export const dynamic = 'force-dynamic';
 const RELAY_USER_LOCK_TTL_SEC = 20 * 60;
 /** Fallback completion cap for presets without an explicit per-model value. */
 const DEFAULT_DEBATE_MAX_OUTPUT_TOKENS = 16000;
-/** Hard prompt budget applied to cheap models so a huge client-supplied context can't run away. */
-const DEFAULT_DEBATE_MAX_INPUT_TOKENS = 120000;
+/** Fallback prompt budget for presets without an explicit per-model value. */
+const DEFAULT_DEBATE_MAX_INPUT_TOKENS = 48000;
+/** Hard single-query cap for preset runs so pasted mega-documents can't blow budgets. */
+const MAX_PRESET_USER_QUERY_TOKENS = 12000;
+/** Input budget cap for summary / meeting minutes generation. */
+const SUMMARY_MAX_INPUT_TOKENS = 48000;
 /** Gemini summaries are cheap; keep enough room for the full meeting-minutes template. */
 const SUMMARY_MAX_OUTPUT_TOKENS = 16000;
 
@@ -57,7 +67,7 @@ interface RelayRequest {
   query: string;
   maxRounds: number;
   models: RelayModelInput[];
-  priorContext: Array<{ role: 'user' | 'assistant'; content: string; displayName?: string }>;
+  priorContext: ContextMessage[];
   locale?: Locale;
   generateReport?: boolean;
 }
@@ -232,15 +242,23 @@ export async function POST(req: Request): Promise<Response> {
     let totalCreditCost = 0;
     let totalInputTokens = 0;
     let totalOutputTokens = 0;
-    let charCount = priorContext.reduce((sum, m) => sum + m.content.length, 0) + query.length;
+    let totalCachedInputTokens = 0;
+    const hasPresetModel = models.some((m) => m.isPreset);
+    const safeQuery = hasPresetModel
+      ? truncateOversizedText(query, MAX_PRESET_USER_QUERY_TOKENS, locale)
+      : query;
+    const incomingPrior = Array.isArray(priorContext) ? priorContext : [];
     // Per-call usage — reset before each model call, logged after
     let modelInputTokens = 0;
     let modelOutputTokens = 0;
-    const onUsage = (usage: { inputTokens: number; outputTokens: number }) => {
+    let modelCachedTokens = 0;
+    const onUsage = (usage: { inputTokens: number; outputTokens: number; cachedInputTokens?: number }) => {
       modelInputTokens += usage.inputTokens;
       modelOutputTokens += usage.outputTokens;
+      modelCachedTokens += usage.cachedInputTokens ?? 0;
       totalInputTokens += usage.inputTokens;
       totalOutputTokens += usage.outputTokens;
+      totalCachedInputTokens += usage.cachedInputTokens ?? 0;
     };
 
     // Per-model stats for the summary bubble
@@ -254,11 +272,38 @@ export async function POST(req: Request): Promise<Response> {
     }
 
     try {
-      const fullContext: Array<{ role: 'user' | 'assistant'; content: string; displayName?: string }> = [
-        ...priorContext,
-        { role: 'user', content: query },
-      ];
+      // Server-side pre-relay compaction guardrail: catches legacy uncompacted sessions,
+      // reloads before background compaction settled, or oversized client payloads.
+      let effectivePriorContext: ContextMessage[] = incomingPrior;
+      if (effectivePriorContext.length > 0) {
+        const compactKeepalive = setInterval(async () => {
+          try { await writeRelaySSE({ type: 'keepalive' }); } catch { /* job may be done */ }
+        }, 12000);
+        try {
+          const preCompact = await compactPriorContextIfNeeded({
+            priorContext: effectivePriorContext,
+            locale,
+            fallbackModels: models,
+          });
+          if (preCompact.compacted && preCompact.summary) {
+            effectivePriorContext = preCompact.priorContext;
+            await writeRelaySSE({
+              type: 'compaction_applied',
+              summary: preCompact.summary,
+              throughTimestamp: preCompact.throughTimestamp,
+              throughId: preCompact.throughId,
+            });
+          }
+        } finally {
+          clearInterval(compactKeepalive);
+        }
+      }
 
+      const fullContext: ContextMessage[] = [
+        ...effectivePriorContext,
+        { role: 'user', content: safeQuery },
+      ];
+      const completedRounds: CompletedRound[] = [];
       const finishedModelIds = new Set<string>();
 
       outerLoop: for (let round = 0; round < maxRounds; round++) {
@@ -266,6 +311,8 @@ export async function POST(req: Request): Promise<Response> {
 
         const activeModels = models.filter((m) => !finishedModelIds.has(m.id));
         if (activeModels.length === 0) break;
+
+        const currentRoundTurns: ContextMessage[] = [];
 
         for (let i = 0; i < activeModels.length; i++) {
           if (await jobStore.isJobAborted(sessionId)) break outerLoop;
@@ -302,23 +349,38 @@ export async function POST(req: Request): Promise<Response> {
           // Reset per-call counters before each model
           modelInputTokens = 0;
           modelOutputTokens = 0;
+          modelCachedTokens = 0;
 
-          const systemPrompt = buildDebateSystemPrompt(locale, query, model.displayName);
-          const isFirstCall = round === 0 && i === 0;
-          // Trim older turns before the prompt reaches the model's budget. GPT-6.1
-          // and Qwen have tight per-model budgets; everything else gets the global cap.
+          const systemPrompt = buildDebateSystemPrompt(locale, safeQuery, model.displayName);
+          const systemPromptTokens = estimateTokens(systemPrompt);
+          // Per-model prompt budget for presets; BYOK keeps provider defaults uncapped.
           const inputBudget = presetDef
             ? (presetDef.maxInputTokens ?? DEFAULT_DEBATE_MAX_INPUT_TOKENS)
             : undefined;
-          const modelContext = trimContextForBudget(fullContext, inputBudget);
           const maxTokens = presetDef
             ? (presetDef.maxOutputTokens ?? DEFAULT_DEBATE_MAX_OUTPUT_TOKENS)
             : undefined;
           const reasoningMaxTokens = presetDef?.reasoningMaxTokens;
-          const messagesForModel: Array<{ role: 'user' | 'assistant'; content: string; displayName?: string }> =
-            isFirstCall
-              ? [...modelContext]
-              : [{ role: 'user', content: formatDebateContext(locale, query, modelContext, model.displayName) }];
+
+          const builtPrompt = buildDebatePromptMessages({
+            locale,
+            query: safeQuery,
+            priorContext: effectivePriorContext,
+            completedRounds,
+            currentRoundTurns,
+            inputBudget,
+            systemPromptTokens,
+            // Only emit explicit cache_control breakpoints when the same model can speak
+            // again in a subsequent round, avoiding Anthropic's 1.25x write surcharge on 1-round runs.
+            enableCacheControl: maxRounds > 1,
+          });
+          if (builtPrompt.trimmed) {
+            logger.warn(
+              `[API/relay] Context trimmed model=${model.displayName} budget=${inputBudget} ` +
+              `from=${builtPrompt.originalTokens} to=${builtPrompt.finalTokens} est. tokens`
+            );
+          }
+          const messagesForModel = builtPrompt.messages;
 
           let fullContent = '';
           let truncated = false;
@@ -384,7 +446,7 @@ export async function POST(req: Request): Promise<Response> {
 
           logger.info(
             `[TOKEN] session=${sessionId} round=${round + 1}/${maxRounds} model=${model.displayName}(${model.modelId})` +
-            ` in=${modelInputTokens} out=${modelOutputTokens} total=${modelInputTokens + modelOutputTokens}` +
+            ` in=${modelInputTokens} cached=${modelCachedTokens} out=${modelOutputTokens} total=${modelInputTokens + modelOutputTokens}` +
             ` maxOut=${maxTokens} truncated=${truncated}`
           );
 
@@ -402,9 +464,14 @@ export async function POST(req: Request): Promise<Response> {
           }
 
           if (content.length > 0) {
-            fullContext.push({ role: 'assistant', content, displayName: model.displayName });
-            charCount += content.length;
+            const turnMsg: ContextMessage = { role: 'assistant', content, displayName: model.displayName };
+            currentRoundTurns.push(turnMsg);
+            fullContext.push(turnMsg);
           }
+        }
+
+        if (currentRoundTurns.length > 0) {
+          completedRounds.push({ round, turns: currentRoundTurns });
         }
 
         if (finishedModelIds.size === models.length) break;
@@ -421,11 +488,11 @@ export async function POST(req: Request): Promise<Response> {
           refund,
           maxRounds,
         };
-        await generateSummary(models, fullContext, query, startTime, locale, writeRelaySSE, totalCreditCost, usageStats);
+        await generateSummary(models, fullContext, safeQuery, startTime, locale, writeRelaySSE, totalCreditCost, usageStats);
       }
 
       logger.info(
-        `[TOKEN] session=${sessionId} TOTAL in=${totalInputTokens} out=${totalOutputTokens}` +
+        `[TOKEN] session=${sessionId} TOTAL in=${totalInputTokens} cached=${totalCachedInputTokens} out=${totalOutputTokens}` +
         ` sum=${totalInputTokens + totalOutputTokens} credits=${totalCreditCost}`
       );
       // Spending is final here (summary done). Release the user slot before signalling
@@ -476,7 +543,7 @@ export async function POST(req: Request): Promise<Response> {
 
 async function generateSummary(
   models: RelayModelInput[],
-  fullContext: Array<{ role: 'user' | 'assistant'; content: string; displayName?: string }>,
+  fullContext: ContextMessage[],
   originalQuery: string,
   startTime: number,
   locale: Locale,
@@ -484,40 +551,8 @@ async function generateSummary(
   creditCost: number,
   usageStats?: RelayUsageStats
 ): Promise<void> {
-  // Always prefer Gemini Flash for summary generation (cost-efficient, platform-borne expense).
-  // Falls back to first usable model if Gemini is unavailable.
-  let summaryApiKey: string | null = null;
-  let summaryModel: RelayModelInput | null = null;
-
-  const geminiPreset = PRESET_DEFINITIONS.find((p) => p.id === 'gemini');
-  if (geminiPreset?.apiKey) {
-    summaryApiKey = geminiPreset.apiKey;
-    summaryModel = {
-      id: geminiPreset.id,
-      modelId: geminiPreset.modelId,
-      providerId: geminiPreset.providerId,
-      displayName: geminiPreset.displayName,
-      baseUrl: geminiPreset.baseUrl,
-      isPreset: true,
-    };
-  } else {
-    for (const model of models) {
-      if (model.isPreset) {
-        const preset = PRESET_DEFINITIONS.find((p) => p.id === model.id);
-        if (preset?.apiKey) {
-          summaryApiKey = preset.apiKey;
-          summaryModel = model;
-          break;
-        }
-      } else if (model.apiKey) {
-        summaryApiKey = model.apiKey;
-        summaryModel = model;
-        break;
-      }
-    }
-  }
-
-  if (!summaryApiKey || !summaryModel) {
+  const summaryModel = selectUtilityModel('report', models);
+  if (!summaryModel) {
     logger.warn('[API/relay] No model available for summary generation');
     return;
   }
@@ -541,7 +576,14 @@ async function generateSummary(
   const separator = getParticipantSeparator(locale);
   const dateLocale = getDateLocaleString(locale);
 
-  const conversation = fullContext
+  const boundedContext = trimContextForBudget(fullContext, SUMMARY_MAX_INPUT_TOKENS, { locale });
+  if (boundedContext.trimmed) {
+    logger.warn(
+      `[API/relay] Summary transcript trimmed from=${boundedContext.originalTokens} to=${boundedContext.finalTokens} est. tokens`
+    );
+  }
+
+  const conversation = boundedContext.messages
     .map((m) => {
       const label = m.role === 'user' ? userLabel : (m.displayName || 'AI');
       return `${label}:\n${m.content}`;
@@ -581,11 +623,6 @@ async function generateSummary(
 
   const summaryPrompt = getSummaryPromptFull(locale, filledTemplate, conversation);
 
-  const provider = PROVIDER_REGISTRY[summaryModel.providerId as ProviderId];
-  if (!provider) return;
-
-  const baseUrl = summaryModel.baseUrl || provider.defaultBaseUrl;
-
   // Send summary_start so the client switches to summary accumulation mode
   await writeRelaySSE({ type: 'summary_start' });
 
@@ -608,15 +645,15 @@ async function generateSummary(
       truncated = result.truncated;
     };
     const summaryMaxTokens = summaryModel.isPreset ? SUMMARY_MAX_OUTPUT_TOKENS : undefined;
-    switch (provider.protocol) {
+    switch (summaryModel.protocol) {
       case 'openai-compatible':
-        await streamFromOpenAI({ apiKey: summaryApiKey, baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, onFinish });
+        await streamFromOpenAI({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, onFinish });
         break;
       case 'anthropic':
-        await streamFromAnthropic({ apiKey: summaryApiKey, baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, onFinish });
+        await streamFromAnthropic({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, onFinish });
         break;
       case 'google-gemini':
-        await streamFromGemini({ apiKey: summaryApiKey, baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, onFinish });
+        await streamFromGemini({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, onFinish });
         break;
     }
     if (truncated) {
@@ -645,83 +682,6 @@ async function generateSummary(
   });
 }
 
-function estimateContextTokens(text: string): number {
-  // Same heuristic the app already uses for Chinese-heavy text (chars / 2).
-  return Math.ceil(text.length / 2);
-}
-
-/**
- * Keep the original proposition and the most recent turns, drop the oldest middle
- * messages when the prompt would exceed the model's input budget. This prevents a
- * long debate from turning a late round into a 100k-token request.
- */
-function trimContextForBudget<T extends { role: 'user' | 'assistant'; content: string; displayName?: string }>(
-  context: T[],
-  budgetTokens?: number
-): T[] {
-  if (!budgetTokens || context.length === 0) return context;
-
-  const total = context.reduce((sum, m) => sum + estimateContextTokens(m.content), 0);
-  if (total <= budgetTokens) return context;
-
-  const keep = new Set<number>();
-  const firstUserIndex = context.findIndex((m) => m.role === 'user');
-  if (firstUserIndex >= 0) keep.add(firstUserIndex);
-  keep.add(context.length - 1); // the current user turn is always the last message
-
-  let used = 0;
-  for (const idx of keep) used += estimateContextTokens(context[idx].content);
-
-  for (let i = context.length - 1; i >= 0; i--) {
-    if (keep.has(i)) continue;
-    const tokens = estimateContextTokens(context[i].content);
-    if (used + tokens > budgetTokens) break;
-    keep.add(i);
-    used += tokens;
-  }
-
-  const trimmed = [...keep].sort((a, b) => a - b).map((idx) => context[idx]);
-  logger.warn(
-    `[API/relay] Context trimmed budget=${budgetTokens} from=${total} to=${used} estimated tokens`
-  );
-  return trimmed;
-}
-
 function buildDebateSystemPrompt(locale: Locale, originalQuery: string, modelDisplayName: string): string {
   return getDebateSystemPrompt(locale, originalQuery, modelDisplayName);
-}
-
-function formatDebateContext(
-  locale: Locale,
-  originalQuery: string,
-  context: Array<{ role: 'user' | 'assistant'; content: string; displayName?: string }>,
-  currentModelDisplayName: string
-): string {
-  const propLabel = getInitialPropositionLabel(locale);
-  const discussLabel = getCurrentDiscussionLabel(locale);
-  return `【${propLabel}】：${originalQuery}
-
-【${discussLabel}】：
-${formatRelayContext(locale, context, currentModelDisplayName)}`;
-}
-
-function formatRelayContext(
-  locale: Locale,
-  context: Array<{ role: 'user' | 'assistant'; content: string; displayName?: string }>,
-  currentModelDisplayName?: string
-): string {
-  const userLabel = getUserRoleLabel(locale);
-  return context
-    .map((m) => {
-      let label: string;
-      if (m.role === 'user') {
-        label = userLabel;
-      } else if (currentModelDisplayName && m.displayName === currentModelDisplayName) {
-        label = getSelfLabel(locale, m.displayName!);
-      } else {
-        label = m.displayName || 'AI';
-      }
-      return `${label}:\n${m.content}`;
-    })
-    .join('\n\n');
 }
