@@ -8,15 +8,15 @@ interface LocaleStore {
 }
 
 function isCapacitor(): boolean {
-  if (typeof navigator === 'undefined') return false;
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   return (
-    /LLMConclaveCapacitor/i.test(navigator.userAgent) ||
-    !!(window as any).Capacitor?.isNativePlatform?.()
+    /LLMConclaveCapacitor/i.test(navigator.userAgent ?? '') ||
+    !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
   );
 }
 
 function detectBrowserLocale(): Locale {
-  if (typeof navigator === 'undefined') return 'zh-CN';
+  if (typeof navigator === 'undefined' || !navigator.language) return 'zh-CN';
   const lang = navigator.language.toLowerCase();
   if (lang.startsWith('zh')) return 'zh-CN';
   if (lang.startsWith('ja')) return 'ja';

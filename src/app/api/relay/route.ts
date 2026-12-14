@@ -8,7 +8,8 @@ import { jobStore } from '@/lib/relay/job-store-factory';
 import { isSaas } from '@/lib/flags';
 import { createServerClient, createAdminClient } from '@/lib/supabase/server';
 import { checkAndDeductCredits, refundCredits } from '@/lib/credits/deduct';
-import { hasPaidAccess, isPresetLocked } from '@/lib/credits/access';
+import { isPresetLocked } from '@/lib/credits/access';
+import { syncUserPlanState } from '@/lib/credits/plan';
 import { streamFromOpenAI } from '@/lib/providers/openai-adapter';
 import { streamFromAnthropic } from '@/lib/providers/anthropic-adapter';
 import { streamFromGemini } from '@/lib/providers/gemini-adapter';
@@ -127,9 +128,10 @@ export async function POST(req: Request): Promise<Response> {
     }
     saasUserId = requestUserId;
 
-    // Welcome/free credits only cover the default trio. Premium presets require a purchase.
+    // Sync subscription pass state (seeds welcome quota, handles expiry & yearly 30d refresh).
     const adminClient = createAdminClient();
-    const paidAccess = await hasPaidAccess(requestUserId, adminClient);
+    const planState = await syncUserPlanState(requestUserId, adminClient);
+    const paidAccess = planState.unlocked;
     const lockedModels = models
       .filter((m) => m.isPreset && isPresetLocked(m.id, paidAccess))
       .map((m) => m.id);
@@ -160,28 +162,7 @@ export async function POST(req: Request): Promise<Response> {
 
     // Internal agent path already pre-paid in /api/agent/debate.
     if (!isInternalAgent) {
-      // Pre-check: user must have at least 1 credit
-      const { data: creditRow } = await adminClient
-        .from('credits')
-        .select('balance')
-        .eq('user_id', requestUserId)
-        .maybeSingle();
-
-      let currentBalance = creditRow ? (creditRow.balance as number) : null;
-
-      if (currentBalance === null) {
-        // No row yet — auto-seed welcome credits
-        const { addWelcomeCredits } = await import('@/lib/credits/deduct');
-        const { WELCOME_CREDITS } = await import('@/config/credit-packages');
-        await addWelcomeCredits({ userId: requestUserId, supabase: adminClient, amount: WELCOME_CREDITS });
-        // Re-query to confirm the write succeeded
-        const { data: seeded } = await adminClient
-          .from('credits')
-          .select('balance')
-          .eq('user_id', requestUserId)
-          .maybeSingle();
-        currentBalance = seeded ? (seeded.balance as number) : 0;
-      }
+      const currentBalance = planState.balance;
 
       // Pre-check: user must be able to afford the full expected session cost (maxRounds × per-round cost)
       const minRoundCost = models

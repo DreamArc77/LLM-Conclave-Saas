@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Lock, Zap } from 'lucide-react';
+import { Crown, Gauge } from 'lucide-react';
 import { useUIStore } from '@/stores/ui-store';
 import { useT } from '@/hooks/useT';
 import { interpolate } from '@/i18n';
@@ -13,7 +13,7 @@ export function InsufficientCreditsModal() {
 
   if (!creditsModal) return null;
 
-  const { required, balance, reason, modelName } = creditsModal;
+  const { reason, modelName } = creditsModal;
   const title =
     reason === 'subscription'
       ? t('billing.subscriptionTitle')
@@ -27,10 +27,7 @@ export function InsufficientCreditsModal() {
         : t('billing.subscriptionBody')
       : reason === 'busy'
         ? t('billing.busyBody')
-        : interpolate(t('billing.insufficientBody'), {
-            required: required.toLocaleString(),
-            balance: balance.toLocaleString(),
-          });
+        : t('billing.insufficientBody');
 
   return (
     <>
@@ -43,16 +40,16 @@ export function InsufficientCreditsModal() {
       {/* Modal */}
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-700 w-full max-w-sm p-6 pointer-events-auto">
-          <div className="flex items-center gap-2 mb-3">
+          <div className="flex items-center gap-2.5 mb-3">
             <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
               reason === 'subscription'
                 ? 'bg-violet-100 dark:bg-violet-900/40'
-                : 'bg-yellow-100 dark:bg-yellow-900/40'
+                : 'bg-amber-100 dark:bg-amber-900/40'
             }`}>
               {reason === 'subscription' ? (
-                <Lock className="w-4 h-4 text-violet-600 dark:text-violet-300" />
+                <Crown className="w-4 h-4 text-violet-600 dark:text-violet-300" />
               ) : (
-                <Zap className="w-4 h-4 text-yellow-600 dark:text-yellow-400" />
+                <Gauge className="w-4 h-4 text-amber-600 dark:text-amber-400" />
               )}
             </div>
             <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
@@ -60,7 +57,7 @@ export function InsufficientCreditsModal() {
             </h2>
           </div>
 
-          <p className="text-sm text-gray-600 dark:text-gray-400 mb-5">
+          <p className="text-sm text-gray-600 dark:text-gray-400 mb-5 leading-relaxed">
             {body}
           </p>
 

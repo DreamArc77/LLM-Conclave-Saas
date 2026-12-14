@@ -77,13 +77,16 @@ export async function GET(req: Request): Promise<Response> {
       session.expires_at * 1000 > Date.now() + 5 * 60 * 1000 &&
       (!paymentIntent || paymentIntent.status === 'requires_payment_method');
 
+    const planId = session.metadata?.planId ?? session.metadata?.packageId ?? null;
+
     return Response.json({
       id: session.id,
       status: session.status, // 'open' | 'complete' | 'expired'
       paymentStatus: session.payment_status, // 'paid' | 'unpaid' | 'no_payment_required'
       amountTotal: session.amount_total,
       currency: session.currency,
-      packageId: session.metadata?.packageId ?? null,
+      planId,
+      packageId: planId,
       paymentMethodType,
       sessionUrl: canResumeSession ? session.url : null,
       paymentError: err

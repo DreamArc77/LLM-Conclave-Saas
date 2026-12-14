@@ -1,88 +1,195 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { createServerClient, createAdminClient } from '@/lib/supabase/server';
+import { syncUserPlanState, type UserPlanState } from '@/lib/credits/plan';
 import { BuyCreditsPanel } from '@/components/billing/BuyCreditsPanel';
-import { InvitePanel } from '@/components/billing/InvitePanel';
 import { TransactionHistory } from '@/components/billing/TransactionHistory';
 import { ApiKeyPanel } from '@/components/billing/ApiKeyPanel';
 import { SignOutButton } from '@/components/auth/SignOutButton';
 import { AccountHeader } from '@/components/account/AccountHeader';
 import { CreditsCard } from '@/components/account/CreditsCard';
+import { CreditBalance } from '@/components/billing/CreditBalance';
 import { PaymentRecoveryBanner } from '@/components/billing/PaymentRecoveryBanner';
-import { PAY_NOTICE_COOKIE } from '@/lib/pending-checkout';
 
-export default async function AccountPage() {
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
+interface AccountPageProps {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}
 
-  if (!user) {
-    redirect('/auth/signin');
+function buildDevPreviewState(mode: string | undefined): UserPlanState {
+  const in30Days = new Date(Date.now() + 30 * 86400_000).toISOString();
+  const in335Days = new Date(Date.now() + 335 * 86400_000).toISOString();
+  const in12Days = new Date(Date.now() + 12 * 86400_000).toISOString();
+
+  switch (mode) {
+    case 'lite':
+      return {
+        balance: 1230,
+        quotaTotal: 1500,
+        usagePercent: 82,
+        planId: 'lite_monthly',
+        planTier: 'lite',
+        isYearly: false,
+        planActive: true,
+        planExpiresAt: in30Days,
+        cycleResetsAt: null,
+        unlocked: true,
+      };
+    case 'pro':
+      return {
+        balance: 3330,
+        quotaTotal: 4500,
+        usagePercent: 74,
+        planId: 'pro_yearly',
+        planTier: 'pro',
+        isYearly: true,
+        planActive: true,
+        planExpiresAt: in335Days,
+        cycleResetsAt: in12Days,
+        unlocked: true,
+      };
+    case 'max':
+      return {
+        balance: 2430,
+        quotaTotal: 13500,
+        usagePercent: 18,
+        planId: 'max_yearly',
+        planTier: 'max',
+        isYearly: true,
+        planActive: true,
+        planExpiresAt: in335Days,
+        cycleResetsAt: in12Days,
+        unlocked: true,
+      };
+    default:
+      return {
+        balance: 408,
+        quotaTotal: 600,
+        usagePercent: 68,
+        planId: 'free',
+        planTier: 'free',
+        isYearly: false,
+        planActive: false,
+        planExpiresAt: null,
+        cycleResetsAt: null,
+        unlocked: false,
+      };
   }
+}
+
+export default async function AccountPage({ searchParams }: AccountPageProps) {
+  const isDevPreview =
+    process.env.NODE_ENV === 'development' && !process.env.NEXT_PUBLIC_SUPABASE_URL;
 
   const cookieStore = await cookies();
   const isCapacitor = cookieStore.get('capacitor')?.value != null;
-  const payNoticeDismissed = cookieStore.get(PAY_NOTICE_COOKIE)?.value != null;
 
-  const admin = createAdminClient();
-  let { data: credits } = await admin
-    .from('credits')
-    .select('balance')
-    .eq('user_id', user.id)
-    .maybeSingle();
+  let email = 'preview@llmconclave.com';
+  let planState: UserPlanState;
+  let previewMode = 'free';
 
-  if (!credits) {
-    const { addWelcomeCredits } = await import('@/lib/credits/deduct');
-    const { WELCOME_CREDITS } = await import('@/config/credit-packages');
-    await addWelcomeCredits({ userId: user.id, supabase: admin, amount: WELCOME_CREDITS });
-    const { data: seeded } = await admin
-      .from('credits')
-      .select('balance')
-      .eq('user_id', user.id)
-      .maybeSingle();
-    credits = seeded;
+  if (isDevPreview) {
+    const sp = (await searchParams) ?? {};
+    const rawPreview = Array.isArray(sp.preview) ? sp.preview[0] : sp.preview;
+    previewMode = rawPreview || 'free';
+    planState = buildDevPreviewState(previewMode);
+  } else {
+    const supabase = await createServerClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    if (!user) {
+      redirect('/auth/signin');
+    }
+
+    email = user.email ?? '';
+    const admin = createAdminClient();
+    planState = await syncUserPlanState(user.id, admin);
   }
 
-  const balance = (credits?.balance as number) ?? 0;
-
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 px-4 py-8">
-      <div className="max-w-2xl mx-auto space-y-8">
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 px-4 py-8">
+      <div className="max-w-4xl mx-auto space-y-6">
+        {isDevPreview && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-blue-400 bg-blue-50/80 dark:bg-blue-950/30 px-4 py-2.5 text-xs text-blue-800 dark:text-blue-200">
+            <div className="flex items-center gap-3">
+              <span className="font-medium">本地预览</span>
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    ['free', 'Free 68%'],
+                    ['lite', 'Lite 82%'],
+                    ['pro', 'Pro 74%'],
+                    ['max', 'Max 18%'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <Link
+                    key={key}
+                    href={`/account?preview=${key}`}
+                    className={`px-2 py-0.5 rounded-md font-medium transition-colors ${
+                      previewMode === key
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-white/80 dark:bg-gray-800 hover:bg-white dark:hover:bg-gray-700'
+                    }`}
+                  >
+                    {label}
+                  </Link>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] opacity-75">顶栏样式：</span>
+              <CreditBalance
+                previewData={{
+                  usagePercent: planState.usagePercent,
+                  planTier: planState.planTier,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         {/* Payment failure / abandonment recovery — shown first so it can't be missed */}
         <PaymentRecoveryBanner />
 
-        <AccountHeader email={user.email ?? ''} />
+        <AccountHeader email={email} />
 
-        {/* Credits balance */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-          <CreditsCard balance={balance} />
+        {/* Current plan & remaining usage meter */}
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 sm:p-6 shadow-sm">
+          <CreditsCard
+            usagePercent={planState.usagePercent}
+            planTier={planState.planTier}
+            isYearly={planState.isYearly}
+            planExpiresAt={planState.planExpiresAt}
+            cycleResetsAt={planState.cycleResetsAt}
+          />
         </div>
 
-        {/* Buy credits */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-          <BuyCreditsPanel payNoticeDismissed={payNoticeDismissed} />
+        {/* Subscription plans (Monthly / Yearly one-time passes) */}
+        <div
+          id="plans"
+          className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 sm:p-7 shadow-sm"
+        >
+          <BuyCreditsPanel currentPlanId={planState.planId} />
         </div>
 
-        {/* Invite friends */}
-        <div id="invite" className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-          <InvitePanel />
-        </div>
-
-        {/* Agent API Key — hidden on Capacitor */}
-        {!isCapacitor && (
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+        {/* Agent API Key — hidden on Capacitor and dev preview without Supabase */}
+        {!isCapacitor && !isDevPreview && (
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 sm:p-6 shadow-sm">
             <ApiKeyPanel />
           </div>
         )}
 
-        {/* Transaction history */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+        {/* Subscription & billing history */}
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 sm:p-6 shadow-sm">
           <TransactionHistory limit={isCapacitor ? 5 : 20} />
         </div>
 
         {/* Sign out */}
-        <div className={isCapacitor ? 'pt-6' : 'border-t border-gray-200 dark:border-gray-700 pt-6 pb-2'}>
-          <SignOutButton fullWidth={isCapacitor} />
-        </div>
+        {!isDevPreview && (
+          <div className={isCapacitor ? 'pt-6' : 'border-t border-gray-200 dark:border-gray-800 pt-6 pb-4'}>
+            <SignOutButton fullWidth={isCapacitor} />
+          </div>
+        )}
       </div>
     </div>
   );

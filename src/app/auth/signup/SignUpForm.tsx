@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useT } from '@/hooks/useT';
 import { useIsWebView, useIsCapacitor } from '@/hooks/useIsWebView';
@@ -12,10 +11,8 @@ export default function SignUpForm() {
   const t = useT();
   const isWebView = useIsWebView();
   const isCapacitor = useIsCapacitor();
-  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [inviteCode, setInviteCode] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
@@ -35,7 +32,6 @@ export default function SignUpForm() {
       email,
       password,
       options: {
-        data: inviteCode.trim() ? { invite_code: inviteCode.trim().toUpperCase() } : {},
         emailRedirectTo: `${window.location.origin}/auth/callback`,
       },
     });
@@ -146,19 +142,6 @@ export default function SignUpForm() {
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             <p className="text-xs text-gray-400 mt-1">{t('auth.passwordMinLength')}</p>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              {t('auth.inviteCode')}
-            </label>
-            <input
-              type="text"
-              value={inviteCode}
-              onChange={(e) => setInviteCode(e.target.value)}
-              placeholder={t('auth.inviteCodePlaceholder')}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase placeholder:normal-case"
-            />
           </div>
 
           {error && <p className="text-xs text-red-500">{error}</p>}

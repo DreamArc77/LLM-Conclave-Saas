@@ -23,12 +23,6 @@ export function StatusBar() {
   const t = useT();
   const isCapacitor = useIsCapacitor();
 
-  const estimatedCost = isSaas
-    ? maxRounds * models
-        .filter((m) => m.enabled && m.isPreset && m.creditsPerRound != null)
-        .reduce((sum, m) => sum + (m.creditsPerRound ?? 0), 0)
-    : 0;
-
   return (
     <div className={`flex items-center justify-between px-4 ${isCapacitor ? 'py-3' : 'py-2'} border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900`}>
       <div className="flex items-center gap-3">
@@ -44,27 +38,16 @@ export function StatusBar() {
         <div className="hidden sm:flex items-center gap-1.5 text-sm text-gray-500">
           <Zap className="w-3.5 h-3.5" />
           <span>{t('status.models', { count: enabledCount })}</span>
-          {isSaas && estimatedCost > 0 && (
-            <span className="text-yellow-600 dark:text-yellow-400 font-medium">
-              · {t('status.estimatedCost', { cost: estimatedCost })}
-            </span>
-          )}
           {isSaas && isCapacitor && (
             <span className="text-gray-400">
-              / <CreditBalance compact />
+              · <CreditBalance compact />
             </span>
           )}
         </div>
 
         {isSaas && isCapacitor && (
-          <span className="sm:hidden text-xs font-medium text-yellow-600 dark:text-yellow-400">
-            {estimatedCost > 0 && <>{t('status.estimatedCost', { cost: estimatedCost })} <span className="text-gray-400">/</span> </>}
+          <span className="sm:hidden text-xs font-medium">
             <CreditBalance compact />
-          </span>
-        )}
-        {isSaas && !isCapacitor && estimatedCost > 0 && (
-          <span className="sm:hidden text-xs font-medium text-yellow-600 dark:text-yellow-400">
-            {t('status.estimatedCost', { cost: estimatedCost })}
           </span>
         )}
       </div>

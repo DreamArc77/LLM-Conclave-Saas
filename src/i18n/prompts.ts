@@ -122,12 +122,13 @@ export function getTokensLabel(locale: Locale, tokens: number): string {
   }
 }
 
-/** Locale-aware credit cost label for the report summary. */
-export function getCreditCostLabel(locale: Locale, cost: number): string {
+/** Locale-aware plan usage label for the report summary (hides raw credits). */
+export function getCreditCostLabel(locale: Locale, _cost: number): string {
+  void _cost;
   switch (locale) {
-    case 'en': return `${cost} credits`;
-    case 'ja': return `${cost}クレジット`;
-    default: return `${cost} credits`;
+    case 'en': return 'Included in plan quota';
+    case 'ja': return 'プラン利用枠に含まれます';
+    default: return '已计入当前订阅额度';
   }
 }
 

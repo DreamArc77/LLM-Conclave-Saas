@@ -20,11 +20,11 @@ export function useIsWebView(): boolean {
  */
 export function useIsCapacitor(): boolean {
   return useMemo(() => {
-    if (typeof navigator === 'undefined') return false;
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
     return (
-      /LLMConclaveCapacitor/i.test(navigator.userAgent) ||
-      !!(window as any).Capacitor?.isNativePlatform?.() ||
-      document.cookie.includes('capacitor=')
+      /LLMConclaveCapacitor/i.test(navigator.userAgent ?? '') ||
+      !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() ||
+      (typeof document !== 'undefined' && document.cookie.includes('capacitor='))
     );
   }, []);
 }

@@ -1,64 +1,151 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { CREDIT_PACKAGES, totalCredits } from '@/config/credit-packages';
-import { AlertTriangle, X, Zap, Gift } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Crown,
+  Loader2,
+  ShieldCheck,
+  Sparkles,
+  Zap,
+} from 'lucide-react';
+import {
+  getPlansByInterval,
+  type BillingInterval,
+  type PaidPlanId,
+  type PaidPlanTier,
+  type PlanId,
+  type SubscriptionPlan,
+} from '@/config/credit-packages';
 import { useT } from '@/hooks/useT';
 import { useIsCapacitor } from '@/hooks/useIsWebView';
 import { useLocaleStore } from '@/stores/locale-store';
 import { interpolate } from '@/i18n';
-import {
-  dismissPayNotice,
-  savePendingCheckout,
-} from '@/lib/pending-checkout';
+import { savePendingCheckout } from '@/lib/pending-checkout';
 
 interface Props {
-  /** Read server-side from the dismissal cookie so SSR and hydration agree. */
-  payNoticeDismissed?: boolean;
+  currentPlanId?: PlanId;
 }
 
-export function BuyCreditsPanel({ payNoticeDismissed = false }: Props) {
+const TIER_FEATURES: Record<PaidPlanTier, string[]> = {
+  lite: [
+    'billing.featLiteQuota',
+    'billing.featAllFlagships',
+    'billing.featReportsExport',
+    'billing.featAgentApi',
+  ],
+  pro: [
+    'billing.featProQuota',
+    'billing.featAllFlagships',
+    'billing.featDeepDebate',
+    'billing.featReportsExport',
+    'billing.featAgentApi',
+  ],
+  max: [
+    'billing.featMaxQuota',
+    'billing.featAllFlagships',
+    'billing.featMaxConcurrency',
+    'billing.featReportsExport',
+    'billing.featAgentApi',
+  ],
+};
+
+const TIER_META: Record<
+  PaidPlanTier,
+  {
+    nameKey: string;
+    taglineKey: string;
+    quotaBadgeKey: string;
+    ctaKey: string;
+    icon: 'zap' | 'sparkles' | 'crown';
+  }
+> = {
+  lite: {
+    nameKey: 'billing.tierLite',
+    taglineKey: 'billing.taglineLite',
+    quotaBadgeKey: 'billing.quotaBadgeLite',
+    ctaKey: 'billing.ctaLite',
+    icon: 'zap',
+  },
+  pro: {
+    nameKey: 'billing.tierPro',
+    taglineKey: 'billing.taglinePro',
+    quotaBadgeKey: 'billing.quotaBadgePro',
+    ctaKey: 'billing.ctaPro',
+    icon: 'sparkles',
+  },
+  max: {
+    nameKey: 'billing.tierMax',
+    taglineKey: 'billing.taglineMax',
+    quotaBadgeKey: 'billing.quotaBadgeMax',
+    ctaKey: 'billing.ctaMax',
+    icon: 'crown',
+  },
+};
+
+const MONTHLY_PRICE_BY_TIER: Record<PaidPlanTier, number> = {
+  lite: 2.9,
+  pro: 7.9,
+  max: 16.9,
+};
+
+function formatUsd(val: number): string {
+  return Number.isInteger(val) ? `$${val}` : `$${val.toFixed(2)}`;
+}
+
+export function BuyCreditsPanel({ currentPlanId = 'free' }: Props) {
   const t = useT();
   const isCapacitor = useIsCapacitor();
   const locale = useLocaleStore((s) => s.locale);
-  const [loading, setLoading] = useState<string | null>(null);
+  const [interval, setInterval] = useState<BillingInterval>('yearly');
+  const [loading, setLoading] = useState<PaidPlanId | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [noticeDismissed, setNoticeDismissed] = useState(payNoticeDismissed);
+  const [openFaq, setOpenFaq] = useState<number | null>(null);
 
-  const handleBuy = useCallback(
-    async (packageId: string) => {
+  const handleSubscribe = useCallback(
+    async (plan: SubscriptionPlan) => {
       if (loading !== null) return;
       setError(null);
-      setLoading(packageId);
+      setLoading(plan.id);
       try {
         const res = await fetch('/api/billing/checkout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ packageId, locale }),
+          body: JSON.stringify({ planId: plan.id, locale }),
         });
-        const data = (await res.json()) as { url?: string; sessionId?: string; error?: string };
+        const data = (await res.json()) as {
+          url?: string;
+          sessionId?: string;
+          error?: string;
+        };
         if (res.ok && data.url) {
-          // Remember the session so /account can detect a decline and guide the user.
           if (data.sessionId) {
-            savePendingCheckout({ sessionId: data.sessionId, packageId, ts: Date.now() });
+            savePendingCheckout({
+              sessionId: data.sessionId,
+              packageId: plan.id,
+              ts: Date.now(),
+            });
           }
           window.location.assign(data.url);
           return;
         }
-        setError(data.error || 'Unable to start checkout. Please try again.');
+        setError(data.error || t('billing.checkoutError'));
         setLoading(null);
       } catch {
-        setError('Network error. Please try again.');
+        setError(t('billing.networkError'));
         setLoading(null);
       }
     },
-    [loading, locale]
+    [loading, locale, t]
   );
 
   if (isCapacitor) {
     return (
-      <div className="space-y-3">
-        <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">{t('billing.buyCreditsTitle')}</h2>
+      <div className="space-y-2">
+        <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+          {t('billing.buyCreditsTitle')}
+        </h2>
         <p className="text-sm text-gray-500 dark:text-gray-400">
           {t('billing.purchaseNotAvailableInApp')}
         </p>
@@ -66,90 +153,265 @@ export function BuyCreditsPanel({ payNoticeDismissed = false }: Props) {
     );
   }
 
-  return (
-    <div className="space-y-3">
-      <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">{t('billing.buyCreditsTitle')}</h2>
-      <p className="text-xs text-gray-500 dark:text-gray-400">
-        {t('billing.exchangeRate')}
-      </p>
+  const plans = getPlansByInterval(interval);
+  const isZh = locale === 'zh-CN';
 
-      {/* Pre-checkout tip for cross-border Alipay / WeChat Pay declines —
-          mainland-card issue only, so it targets the Chinese locale */}
-      {locale === 'zh-CN' && !noticeDismissed && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-          <div className="flex-1 min-w-0 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
-            <p className="font-semibold mb-0.5">{t('billing.payNoticeTitle')}</p>
-            <p>{t('billing.payNoticeBody')}</p>
-          </div>
+  const faqItems = [
+    { q: t('billing.faq1Q'), a: t('billing.faq1A') },
+    { q: t('billing.faq2Q'), a: t('billing.faq2A') },
+    { q: t('billing.faq3Q'), a: t('billing.faq3A') },
+  ];
+
+  return (
+    <div className="space-y-6">
+      {/* Header + Billing Interval Toggle */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1">
+          <h2 className="text-xl font-bold tracking-tight text-gray-900 dark:text-gray-50">
+            {t('billing.buyCreditsTitle')}
+          </h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            {t('billing.plansSubtitle')}
+          </p>
+        </div>
+
+        {/* Monthly / Yearly Segmented Toggle */}
+        <div
+          role="tablist"
+          aria-label={t('billing.billingCycleLabel')}
+          className="inline-flex self-start sm:self-auto items-center rounded-xl bg-gray-100 dark:bg-gray-800 p-1 border border-gray-200/80 dark:border-gray-700/80"
+        >
           <button
-            onClick={() => {
-              dismissPayNotice();
-              setNoticeDismissed(true);
-            }}
-            className="shrink-0 p-0.5 rounded text-amber-700/70 dark:text-amber-300/70 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors"
-            aria-label={t('billing.payNoticeDismiss')}
+            type="button"
+            role="tab"
+            aria-selected={interval === 'monthly'}
+            onClick={() => setInterval('monthly')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all ${
+              interval === 'monthly'
+                ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-50 shadow-sm'
+                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+            }`}
           >
-            <X className="w-3.5 h-3.5" />
+            {t('billing.toggleMonthly')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={interval === 'yearly'}
+            onClick={() => setInterval('yearly')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all ${
+              interval === 'yearly'
+                ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-50 shadow-sm'
+                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+            }`}
+          >
+            <span>{t('billing.toggleYearly')}</span>
+            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300">
+              {t('billing.saveUpTo58')}
+            </span>
           </button>
         </div>
-      )}
+      </div>
 
       {error && (
-        <div className="rounded-lg border border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+        <div className="rounded-xl border border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-950/40 px-4 py-2.5 text-xs text-red-700 dark:text-red-300">
           {error}
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {CREDIT_PACKAGES.map((pkg) => (
-          <div
-            key={pkg.id}
-            className={`relative rounded-xl border p-4 flex flex-col gap-2 ${
-              pkg.popular
-                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950'
-                : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800'
-            }`}
-          >
-            {pkg.popular && (
-              <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 text-xs font-medium bg-blue-500 text-white px-2 py-0.5 rounded-full">
-                {t('billing.popular')}
-              </span>
-            )}
-            <div className="flex items-center gap-1.5">
-              <Zap className="w-4 h-4 text-yellow-500" />
-              <span className="font-semibold text-gray-900 dark:text-gray-100">{pkg.name}</span>
-            </div>
+      {/* 3-Column Tier Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+        {plans.map((plan) => {
+          const meta = TIER_META[plan.tier];
+          const isPro = Boolean(plan.popular);
+          const isCurrent = currentPlanId === plan.id;
+          const isYearly = plan.interval === 'yearly';
+          const monthlyBase = MONTHLY_PRICE_BY_TIER[plan.tier];
 
-            {/* Total credits (large) */}
-            <div className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-              {totalCredits(pkg).toLocaleString()}
-              <span className="text-sm font-normal text-gray-500 dark:text-gray-400 ml-1">{t('billing.creditsUnit')}</span>
-            </div>
-
-            {/* Base + bonus breakdown */}
-            <div className="space-y-0.5">
-              <div className="text-xs text-gray-500 dark:text-gray-400">
-                {pkg.baseCredits.toLocaleString()} {t('billing.base')}
-              </div>
-              <div className="flex items-center gap-1 text-xs text-green-600 dark:text-green-400 font-medium">
-                <Gift className="w-3 h-3" />
-                {interpolate(t('billing.bonusExtra'), {
-                  n: pkg.bonusCredits.toLocaleString(),
-                  pct: Math.round(pkg.bonusCredits / pkg.baseCredits * 100),
-                })}
-              </div>
-            </div>
-
-            <button
-              onClick={() => handleBuy(pkg.id)}
-              disabled={loading !== null}
-              className="mt-auto w-full py-2 px-3 rounded-lg text-sm font-medium bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white transition-colors"
+          return (
+            <div
+              key={plan.id}
+              className={`relative rounded-2xl p-5 flex flex-col transition-all ${
+                isPro
+                  ? 'border-2 border-blue-500 dark:border-blue-400 bg-gradient-to-b from-blue-50/70 via-white to-white dark:from-blue-950/40 dark:via-gray-900 dark:to-gray-900 shadow-lg shadow-blue-500/10'
+                  : 'border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-gray-300 dark:hover:border-gray-700'
+              }`}
             >
-              {loading === pkg.id ? '...' : `$${pkg.priceUsd}`}
-            </button>
+              {isPro && (
+                <span className="absolute -top-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 text-[11px] font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-3 py-0.5 rounded-full shadow-sm whitespace-nowrap">
+                  <Sparkles className="w-3 h-3" />
+                  {t('billing.popular')}
+                </span>
+              )}
+
+              {/* Plan Title & Tagline */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {meta.icon === 'zap' && <Zap className="w-4 h-4 text-sky-500" />}
+                  {meta.icon === 'sparkles' && <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400" />}
+                  {meta.icon === 'crown' && <Crown className="w-4 h-4 text-violet-500" />}
+                  <h3 className="text-base font-bold text-gray-900 dark:text-gray-50">
+                    {t(meta.nameKey)}
+                  </h3>
+                </div>
+                {plan.savePct && (
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60">
+                    {interpolate(t('billing.savePctBadge'), { pct: plan.savePct })}
+                  </span>
+                )}
+              </div>
+
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400 min-h-[2rem]">
+                {t(meta.taglineKey)}
+              </p>
+
+              {/* Price Anchor */}
+              <div className="mt-4 pb-4 border-b border-gray-100 dark:border-gray-800">
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-3xl font-extrabold tracking-tight tabular-nums text-gray-900 dark:text-gray-50">
+                    {formatUsd(plan.monthlyEquivUsd)}
+                  </span>
+                  <span className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                    {t('billing.perMonthUnit')}
+                  </span>
+                  {isYearly && (
+                    <span className="ml-1 text-xs line-through text-gray-400 dark:text-gray-500 tabular-nums">
+                      {formatUsd(monthlyBase)}
+                    </span>
+                  )}
+                </div>
+
+                <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                  {isYearly
+                    ? isZh
+                      ? interpolate(t('billing.yearlyPriceSubZh'), {
+                          moCny: plan.approxMonthlyCny,
+                          totalUsd: formatUsd(plan.priceUsd),
+                          totalCny: plan.approxCny,
+                        })
+                      : interpolate(t('billing.yearlyPriceSub'), {
+                          totalUsd: formatUsd(plan.priceUsd),
+                        })
+                    : isZh
+                      ? interpolate(t('billing.monthlyPriceSubZh'), {
+                          totalCny: plan.approxCny,
+                        })
+                      : t('billing.monthlyPriceSub')}
+                </p>
+              </div>
+
+              {/* Relative Quota Pill */}
+              <div className="mt-4">
+                <div
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
+                    isPro
+                      ? 'bg-blue-100/80 dark:bg-blue-900/40 text-blue-800 dark:text-blue-200'
+                      : plan.tier === 'max'
+                        ? 'bg-violet-100/80 dark:bg-violet-900/40 text-violet-800 dark:text-violet-200'
+                        : 'bg-sky-50 dark:bg-sky-900/30 text-sky-800 dark:text-sky-200'
+                  }`}
+                >
+                  <span>{t(meta.quotaBadgeKey)}</span>
+                  {isYearly && (
+                    <span className="opacity-75 font-normal">
+                      · {t('billing.monthlyRefreshTag')}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Benefit Checklist */}
+              <ul className="mt-4 space-y-2.5 flex-1">
+                {TIER_FEATURES[plan.tier].map((featKey) => (
+                  <li
+                    key={featKey}
+                    className="flex items-start gap-2 text-xs leading-relaxed text-gray-700 dark:text-gray-300"
+                  >
+                    <Check
+                      className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                        isPro
+                          ? 'text-blue-600 dark:text-blue-400'
+                          : plan.tier === 'max'
+                            ? 'text-violet-600 dark:text-violet-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    />
+                    <span>{t(featKey)}</span>
+                  </li>
+                ))}
+              </ul>
+
+              {/* CTA */}
+              <div className="mt-6">
+                <button
+                  type="button"
+                  onClick={() => handleSubscribe(plan)}
+                  disabled={loading !== null}
+                  className={`w-full py-2.5 px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all disabled:opacity-50 ${
+                    isPro
+                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-sm'
+                      : 'bg-gray-900 hover:bg-gray-800 dark:bg-gray-100 dark:hover:bg-white text-white dark:text-gray-900'
+                  }`}
+                >
+                  {loading === plan.id && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {isCurrent ? t('billing.ctaRenew') : t(meta.ctaKey)}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Payment Methods & Trust Strip */}
+      <div className="rounded-xl border border-gray-200/80 dark:border-gray-800 bg-gray-50/80 dark:bg-gray-800/40 px-4 py-3.5 space-y-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-gray-800 dark:text-gray-200">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            {t('billing.trustStripeTitle')}
+          </span>
+          <span className="text-gray-300 dark:text-gray-600">|</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['billing.payBadgeAlipay', 'billing.payBadgeWechat', 'billing.payBadgeApplePay', 'billing.payBadgeCards'] as const).map((key) => (
+              <span
+                key={key}
+                className="px-2 py-0.5 rounded-md bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-[11px] font-medium text-gray-700 dark:text-gray-300"
+              >
+                {t(key)}
+              </span>
+            ))}
           </div>
-        ))}
+        </div>
+        <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+          {t('billing.trustStripeBody')}
+        </p>
+      </div>
+
+      {/* Concise FAQ Accordion */}
+      <div className="rounded-xl border border-gray-200/80 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800 overflow-hidden">
+        {faqItems.map((item, idx) => {
+          const isOpen = openFaq === idx;
+          return (
+            <div key={idx} className="bg-white dark:bg-gray-900">
+              <button
+                type="button"
+                onClick={() => setOpenFaq(isOpen ? null : idx)}
+                className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left text-xs sm:text-sm font-medium text-gray-800 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800/60 transition-colors"
+              >
+                <span>{item.q}</span>
+                <ChevronDown
+                  className={`w-4 h-4 shrink-0 text-gray-400 transition-transform duration-200 ${
+                    isOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              {isOpen && (
+                <div className="px-4 pb-3.5 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+                  {item.a}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

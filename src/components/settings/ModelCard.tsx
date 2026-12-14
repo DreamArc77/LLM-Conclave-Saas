@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, Trash2, ChevronDown, ChevronUp, Eye, EyeOff, Zap, Lock } from 'lucide-react';
+import { GripVertical, Trash2, ChevronDown, ChevronUp, Eye, EyeOff, Lock } from 'lucide-react';
 import { ModelLogo } from '@/components/common/ModelLogo';
 import { useConfigStore } from '@/stores/config-store';
 import { useUIStore } from '@/stores/ui-store';
@@ -80,12 +80,6 @@ export function ModelCard({ model, locked = false }: ModelCardProps) {
             {model.isPreset && model.badge && (
               <span className="shrink-0 text-[9px] font-semibold px-1 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 leading-none">
                 {model.badge}
-              </span>
-            )}
-            {model.isPreset && model.creditsPerRound != null && process.env.NEXT_PUBLIC_SAAS_MODE === 'true' && (
-              <span className="shrink-0 flex items-center gap-0.5 text-[9px] font-semibold px-1 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/40 text-yellow-700 dark:text-yellow-400 leading-none">
-                <Zap className="w-2.5 h-2.5" />
-                {model.creditsPerRound}cr
               </span>
             )}
             {locked && (

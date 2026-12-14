@@ -1,7 +1,7 @@
 import type Stripe from 'stripe';
 import { getStripe } from '@/lib/stripe';
 import { createServerClient, createAdminClient } from '@/lib/supabase/server';
-import { CREDIT_PACKAGES, totalCredits } from '@/config/credit-packages';
+import { findSubscriptionPlan } from '@/config/credit-packages';
 
 const REUSE_MIN_REMAINING_MS = 15 * 60 * 1000;
 
@@ -16,15 +16,15 @@ function isReusableOpenSession(
   session: Stripe.Checkout.Session,
   opts: {
     userId: string;
-    packageId: string;
-    cardOnly: boolean;
+    planId: string;
     locale: Stripe.Checkout.SessionCreateParams.Locale;
   }
 ): boolean {
   if (session.status !== 'open' || session.payment_status !== 'unpaid' || !session.url) {
     return false;
   }
-  if (session.metadata?.userId !== opts.userId || session.metadata?.packageId !== opts.packageId) {
+  const sessionPlanId = session.metadata?.planId ?? session.metadata?.packageId;
+  if (session.metadata?.userId !== opts.userId || sessionPlanId !== opts.planId) {
     return false;
   }
   if (session.expires_at * 1000 <= Date.now() + REUSE_MIN_REMAINING_MS) {
@@ -33,11 +33,10 @@ function isReusableOpenSession(
 
   const pmTypes = session.payment_method_types ?? [];
   const sessionIsCardOnly = pmTypes.length === 1 && pmTypes[0] === 'card';
-  if (sessionIsCardOnly !== opts.cardOnly) {
+  if (sessionIsCardOnly) {
     return false;
   }
-  // Never reuse a legacy non-card session that lacks WeChat Pay web config.
-  if (!opts.cardOnly && session.metadata?.wechatPayClient !== 'web' && !pmTypes.includes('wechat_pay')) {
+  if (session.metadata?.wechatPayClient !== 'web' && !pmTypes.includes('wechat_pay')) {
     return false;
   }
   if (opts.locale !== 'auto' && session.locale && session.locale !== opts.locale) {
@@ -67,24 +66,22 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  let packageId: string;
-  let paymentMethod: string | undefined;
+  let planId: string;
   let locale: Stripe.Checkout.SessionCreateParams.Locale;
   try {
     const body = await req.json();
-    packageId = body.packageId;
-    paymentMethod = typeof body.paymentMethod === 'string' ? body.paymentMethod : undefined;
+    planId = typeof body.planId === 'string' ? body.planId : body.packageId;
     locale = mapCheckoutLocale(body.locale);
   } catch {
     return Response.json({ error: 'Invalid body' }, { status: 400 });
   }
 
-  const pkg = CREDIT_PACKAGES.find((p) => p.id === packageId);
-  if (!pkg) {
-    return Response.json({ error: 'Invalid package' }, { status: 400 });
+  const plan = findSubscriptionPlan(planId);
+  if (!plan) {
+    return Response.json({ error: 'Invalid plan' }, { status: 400 });
   }
 
-  const priceId = process.env[pkg.stripePriceEnvKey];
+  const priceId = process.env[plan.stripePriceEnvKey];
   if (!priceId) {
     return Response.json({ error: 'Price not configured' }, { status: 500 });
   }
@@ -122,9 +119,7 @@ export async function POST(req: Request): Promise<Response> {
       });
     }
 
-    const cardOnly = paymentMethod === 'card';
-
-    // Reuse an existing open session for the same user/package/mode to avoid
+    // Reuse an existing open session for the same user/plan to avoid
     // creating duplicate abandoned sessions & timed-out charges.
     try {
       const openSessions = await stripe.checkout.sessions.list({
@@ -136,8 +131,7 @@ export async function POST(req: Request): Promise<Response> {
       const reusable = openSessions.data.find((s) =>
         isReusableOpenSession(s, {
           userId: user.id,
-          packageId: pkg.id,
-          cardOnly,
+          planId: plan.id,
           locale,
         })
       );
@@ -153,30 +147,28 @@ export async function POST(req: Request): Promise<Response> {
       line_items: [{ price: priceId, quantity: 1 }],
       mode: 'payment',
       locale,
+      // Keep dynamic payment methods enabled (Alipay, WeChat Pay, Apple Pay, Card)
+      // and always supply WeChat Pay web config so VPN buyers see WeChat Pay.
+      payment_method_options: {
+        wechat_pay: { client: 'web' },
+      },
       // `{CHECKOUT_SESSION_ID}` is expanded by Stripe — lets /account verify the
       // real outcome instead of trusting the redirect alone.
       success_url: `${appUrl}/account?payment=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${appUrl}/account?payment=cancelled&session_id={CHECKOUT_SESSION_ID}`,
       metadata: {
         userId: user.id,
-        packageId: pkg.id,
-        credits: String(totalCredits(pkg)),
-        ...(cardOnly ? {} : { wechatPayClient: 'web' }),
+        planId: plan.id,
+        packageId: plan.id,
+        tier: plan.tier,
+        interval: plan.interval,
+        durationDays: String(plan.durationDays),
+        cycles: String(plan.cycles),
+        cycleCredits: String(plan.cycleCredits),
+        credits: String(plan.cycleCredits),
+        wechatPayClient: 'web',
       },
     };
-
-    // Optional: restrict to card only. UnionPay cards are accepted by Stripe's
-    // card method, so this is the reliable fallback when Alipay / WeChat Pay are
-    // declined for cross-border reasons.
-    if (cardOnly) {
-      params.payment_method_types = ['card'];
-    } else {
-      // Required by Stripe Checkout so WeChat Pay remains eligible even when
-      // buyers are behind a VPN and Adaptive Pricing does not infer CNY.
-      params.payment_method_options = {
-        wechat_pay: { client: 'web' },
-      };
-    }
 
     const session = await stripe.checkout.sessions.create(params);
 

@@ -1,65 +1,170 @@
-export interface CreditPackage {
-  id: string;
-  name: string;
-  baseCredits: number;
-  bonusCredits: number;
+export type PlanTier = 'free' | 'lite' | 'pro' | 'max';
+export type PaidPlanTier = 'lite' | 'pro' | 'max';
+export type BillingInterval = 'monthly' | 'yearly';
+
+export type PlanId =
+  | 'free'
+  | 'lite_monthly'
+  | 'lite_yearly'
+  | 'pro_monthly'
+  | 'pro_yearly'
+  | 'max_monthly'
+  | 'max_yearly';
+
+export type PaidPlanId = Exclude<PlanId, 'free'>;
+
+export interface SubscriptionPlan {
+  id: PaidPlanId;
+  tier: PaidPlanTier;
+  interval: BillingInterval;
+  /** Display USD price for the full pass (one-time payment). */
   priceUsd: number;
+  /** Approximate CNY display reference for zh-CN locale. */
+  approxCny: number;
+  /** Effective monthly USD price (priceUsd / 12 for yearly, priceUsd for monthly). */
+  monthlyEquivUsd: number;
+  /** Approximate monthly CNY reference for zh-CN locale. */
+  approxMonthlyCny: number;
+  /** Percentage saved compared to paying monthly (yearly plans only). */
+  savePct?: number;
+  /** Pass validity duration in days (30 for monthly, 365 for yearly). */
+  durationDays: number;
+  /** Number of 30-day quota cycles (1 for monthly, 12 for yearly). */
+  cycles: number;
+  /** Internal credit quota per 30-day cycle (never displayed as raw credits in UI). */
+  cycleCredits: number;
+  /** Relative capacity multiplier vs. Lite tier (1x / 3x / 9x). */
+  quotaMultiplier: 1 | 3 | 9;
+  /** Env var containing the live/test Stripe Price ID. */
   stripePriceEnvKey: string;
   popular?: boolean;
 }
 
-/** Total credits for a package */
-export function totalCredits(pkg: CreditPackage): number {
-  return pkg.baseCredits + pkg.bonusCredits;
-}
-
-/** Official exchange rate: 1 USD = 500 credits */
-export const CREDITS_PER_USD = 500;
-
-export const CREDIT_PACKAGES: CreditPackage[] = [
+/**
+ * Subscription-style one-time passes backed by Stripe `mode: 'payment'` so
+ * Alipay, WeChat Pay, Apple Pay, and UnionPay/Visa/Mastercard all work on the
+ * same checkout screen. Internally metered with credits and presented to users
+ * strictly as remaining usage percentages and relative tier multipliers.
+ */
+export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
   {
-    id: 'starter',
-    name: 'Starter',
-    baseCredits: 5_000,
-    bonusCredits: 1_250,
-    priceUsd: 9.9,
-    stripePriceEnvKey: 'STRIPE_PRICE_STARTER',
+    id: 'lite_monthly',
+    tier: 'lite',
+    interval: 'monthly',
+    priceUsd: 2.9,
+    approxCny: 21,
+    monthlyEquivUsd: 2.9,
+    approxMonthlyCny: 21,
+    durationDays: 30,
+    cycles: 1,
+    cycleCredits: 1_500,
+    quotaMultiplier: 1,
+    stripePriceEnvKey: 'STRIPE_PRICE_LITE_MONTHLY',
   },
   {
-    id: 'basic',
-    name: 'Basic',
-    baseCredits: 12_500,
-    bonusCredits: 7_500,
-    priceUsd: 24.9,
-    stripePriceEnvKey: 'STRIPE_PRICE_BASIC',
+    id: 'lite_yearly',
+    tier: 'lite',
+    interval: 'yearly',
+    priceUsd: 19.9,
+    approxCny: 142,
+    monthlyEquivUsd: 1.66,
+    approxMonthlyCny: 12,
+    savePct: 43,
+    durationDays: 365,
+    cycles: 12,
+    cycleCredits: 1_500,
+    quotaMultiplier: 1,
+    stripePriceEnvKey: 'STRIPE_PRICE_LITE_YEARLY',
+  },
+  {
+    id: 'pro_monthly',
+    tier: 'pro',
+    interval: 'monthly',
+    priceUsd: 7.9,
+    approxCny: 56,
+    monthlyEquivUsd: 7.9,
+    approxMonthlyCny: 56,
+    durationDays: 30,
+    cycles: 1,
+    cycleCredits: 4_500,
+    quotaMultiplier: 3,
+    stripePriceEnvKey: 'STRIPE_PRICE_PRO_MONTHLY',
     popular: true,
   },
   {
-    id: 'pro',
-    name: 'Pro',
-    baseCredits: 25_000,
-    bonusCredits: 25_000,
-    priceUsd: 49.9,
-    stripePriceEnvKey: 'STRIPE_PRICE_PRO',
+    id: 'pro_yearly',
+    tier: 'pro',
+    interval: 'yearly',
+    priceUsd: 39.9,
+    approxCny: 285,
+    monthlyEquivUsd: 3.33,
+    approxMonthlyCny: 24,
+    savePct: 58,
+    durationDays: 365,
+    cycles: 12,
+    cycleCredits: 4_500,
+    quotaMultiplier: 3,
+    stripePriceEnvKey: 'STRIPE_PRICE_PRO_YEARLY',
+    popular: true,
+  },
+  {
+    id: 'max_monthly',
+    tier: 'max',
+    interval: 'monthly',
+    priceUsd: 16.9,
+    approxCny: 121,
+    monthlyEquivUsd: 16.9,
+    approxMonthlyCny: 121,
+    durationDays: 30,
+    cycles: 1,
+    cycleCredits: 13_500,
+    quotaMultiplier: 9,
+    stripePriceEnvKey: 'STRIPE_PRICE_MAX_MONTHLY',
+  },
+  {
+    id: 'max_yearly',
+    tier: 'max',
+    interval: 'yearly',
+    priceUsd: 99.9,
+    approxCny: 714,
+    monthlyEquivUsd: 8.33,
+    approxMonthlyCny: 59,
+    savePct: 51,
+    durationDays: 365,
+    cycles: 12,
+    cycleCredits: 13_500,
+    quotaMultiplier: 9,
+    stripePriceEnvKey: 'STRIPE_PRICE_MAX_YEARLY',
   },
 ];
 
+export function findSubscriptionPlan(planId: string | null | undefined): SubscriptionPlan | undefined {
+  if (!planId) return undefined;
+  return SUBSCRIPTION_PLANS.find((p) => p.id === planId);
+}
+
+export function getPlansByInterval(interval: BillingInterval): SubscriptionPlan[] {
+  return SUBSCRIPTION_PLANS.filter((p) => p.interval === interval);
+}
+
+export function getPlanTier(planId: string | null | undefined): PlanTier {
+  if (!planId || planId === 'free') return 'free';
+  if (planId.startsWith('max')) return 'max';
+  if (planId.startsWith('pro')) return 'pro';
+  if (planId.startsWith('lite')) return 'lite';
+  return 'free';
+}
+
+export function isYearlyPlan(planId: string | null | undefined): boolean {
+  return Boolean(planId && planId.endsWith('_yearly'));
+}
+
 /**
- * New user welcome bonus. The default trio costs 45 + 80 + 10 = 135 credits per round,
- * so 1050 covers roughly two sessions (5 rounds + 2 rounds), or ~7 rounds total.
- * Free-tier access also includes MiniMax M4 (72 credits/round); premium
- * presets are locked until the user has purchased credits at least once.
+ * New user free welcome quota (internal credits).
+ * Default trio costs 45 + 80 + 10 = 135 credits per round, so 600 covers one
+ * full 4-round debate plus report while keeping free-tier API burn bounded.
  */
-export const WELCOME_CREDITS = 1050;
-
-/** Extra credits granted to a new user who redeems an invite code */
-export const INVITE_INVITEE_BONUS = 100;
-
-/** Credits granted to the inviter for each successful referral */
-export const INVITE_INVITER_BONUS = 350;
-
-/** Maximum number of times a single invite code can be used */
-export const INVITE_CODE_MAX_USES = 10;
+export const WELCOME_CREDITS = 600;
 
 /**
  * Active uncompacted context token threshold after which post-relay background

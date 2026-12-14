@@ -1,5 +1,7 @@
 import { createServerClient, createAdminClient } from '@/lib/supabase/server';
-import { hasPaidAccess } from '@/lib/credits/access';
+import { syncUserPlanState } from '@/lib/credits/plan';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(): Promise<Response> {
   const supabase = await createServerClient();
@@ -10,29 +12,7 @@ export async function GET(): Promise<Response> {
   }
 
   const admin = createAdminClient();
-  const unlocked = await hasPaidAccess(user.id, admin);
-  const { data } = await admin
-    .from('credits')
-    .select('balance')
-    .eq('user_id', user.id)
-    .maybeSingle();
+  const state = await syncUserPlanState(user.id, admin);
 
-  if (!data) {
-    // Seed welcome credits for first-time users
-    const { addWelcomeCredits } = await import('@/lib/credits/deduct');
-    const { WELCOME_CREDITS } = await import('@/config/credit-packages');
-    await addWelcomeCredits({ userId: user.id, supabase: admin, amount: WELCOME_CREDITS });
-    // Re-query to confirm the write succeeded
-    const { data: seeded } = await admin
-      .from('credits')
-      .select('balance')
-      .eq('user_id', user.id)
-      .maybeSingle();
-    return Response.json({
-      balance: seeded ? (seeded.balance as number) : WELCOME_CREDITS,
-      unlocked,
-    });
-  }
-
-  return Response.json({ balance: data.balance as number, unlocked });
+  return Response.json(state);
 }

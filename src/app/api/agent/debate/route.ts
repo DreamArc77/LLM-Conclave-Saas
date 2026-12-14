@@ -1,7 +1,7 @@
 import { verifyAgentApiKey } from '@/lib/agent-auth';
 import { createAdminClient } from '@/lib/supabase/server';
 import { checkAndDeductCredits, refundCredits } from '@/lib/credits/deduct';
-import { hasPaidAccess } from '@/lib/credits/access';
+import { syncUserPlanState } from '@/lib/credits/plan';
 import { PRESET_DEFINITIONS } from '@/config/preset-models';
 import { MAX_ROUNDS_HARD_LIMIT } from '@/config/credit-packages';
 import { SKILL_VERSION, skillVersionHeaders } from '@/lib/agent-skill-version';
@@ -179,7 +179,8 @@ export async function POST(req: Request) {
   // ── 5. Resolve models ─────────────────────────────────────────────────────
   const maxRounds = Math.min(body.maxRounds ?? 3, MAX_ROUNDS_HARD_LIMIT);
   const availablePresets = PRESET_DEFINITIONS.filter((p) => p.apiKey);
-  const paidAccess = await hasPaidAccess(userId, admin);
+  const planState = await syncUserPlanState(userId, admin);
+  const paidAccess = planState.unlocked;
   // Default selection = presets marked defaultEnabled (same trio new web users get)
   let selectedPresets = body.models?.length
     ? availablePresets.filter((p) => body.models!.includes(p.id))
@@ -209,8 +210,7 @@ export async function POST(req: Request) {
   }
 
   // ── 6. Credit check ───────────────────────────────────────────────────────
-  const { data: creditRow } = await admin.from('credits').select('balance').eq('user_id', userId).maybeSingle();
-  const currentBalance = (creditRow?.balance as number) ?? 0;
+  const currentBalance = planState.balance;
   const totalCost = maxRounds * selectedPresets.reduce((sum, p) => sum + p.creditsPerRound, 0);
 
   if (currentBalance < Math.max(1, totalCost)) {
