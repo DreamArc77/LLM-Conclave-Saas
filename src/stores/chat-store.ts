@@ -13,6 +13,7 @@ interface RelayState {
   currentModelIndex: number;
   currentModelName: string;
   streamingContent: string;
+  streamingThinking: string;
   abortController: AbortController | null;
   round: number;
   startedAt: number | null;
@@ -30,6 +31,7 @@ interface ChatState {
   setMessages: (messages: ChatMessage[]) => void;
   appendMessage: (message: ChatMessage) => void;
   updateStreamingContent: (content: string) => void;
+  updateStreamingThinking: (thinking: string) => void;
   startRelay: () => void;
   advanceRelay: (modelIndex: number, modelName: string) => void;
   setRelayRound: (round: number) => void;
@@ -51,6 +53,7 @@ const initialRelay: RelayState = {
   currentModelIndex: -1,
   currentModelName: '',
   streamingContent: '',
+  streamingThinking: '',
   abortController: null,
   round: -1,
   startedAt: null,
@@ -104,6 +107,11 @@ export const useChatStore = create<ChatState>()((set) => ({
       relay: { ...state.relay, streamingContent: content },
     })),
 
+  updateStreamingThinking: (thinking) =>
+    set((state) => ({
+      relay: { ...state.relay, streamingThinking: thinking },
+    })),
+
   startRelay: () =>
     set((state) => ({
       relay: {
@@ -112,6 +120,7 @@ export const useChatStore = create<ChatState>()((set) => ({
         currentModelIndex: -1,
         currentModelName: '',
         streamingContent: '',
+        streamingThinking: '',
         round: -1,
         startedAt: Date.now(),
       },
@@ -124,6 +133,7 @@ export const useChatStore = create<ChatState>()((set) => ({
         currentModelIndex: modelIndex,
         currentModelName: modelName,
         streamingContent: '',
+        streamingThinking: '',
       },
     })),
 

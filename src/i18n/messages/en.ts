@@ -9,6 +9,9 @@ export const en = {
     welcomeDesc: 'One topic. Multiple AIs. Real insights.',
     generating: 'generating...',
     thinking: 'thinking...',
+    thinkingActive: 'Thinking',
+    thinkingDone: 'Show thinking',
+    scrollToBottom: 'Scroll to bottom',
     error: 'An error occurred',
     collapse: 'Collapse',
     expand: 'Expand',
@@ -423,6 +426,18 @@ export const en = {
     backToHub: 'All verdicts',
     disclaimer:
       'AI-generated analysis for research and entertainment. Not financial, legal or betting advice.',
+  },
+  modelUpdate: {
+    eyebrow: 'Model Update',
+    title: 'New Ultra & Flagship models are live',
+    subtitle:
+      'We refreshed the council lineup with our strongest reasoning models yet. Pick your new debate roster in settings.',
+    astraDesc: 'Frontier reasoning, architecture, and complex multi-step analysis.',
+    fableDesc: 'Deep nuanced synthesis, long-horizon judgment, and high-craft writing.',
+    alsoUpgraded: 'Also upgraded',
+    freeBadge: 'Free',
+    confirm: 'Configure Models',
+    later: 'Later',
   },
 };
 

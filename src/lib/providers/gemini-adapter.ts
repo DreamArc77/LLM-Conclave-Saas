@@ -55,6 +55,16 @@ export async function streamFromGemini({
       cachedContentTokenCount?: number;
     } | undefined;
     for await (const chunk of response) {
+      const parts = chunk.candidates?.[0]?.content?.parts as
+        | Array<{ thought?: boolean; text?: string }>
+        | undefined;
+      if (parts && parts.length > 0) {
+        for (const part of parts) {
+          if (part.thought && part.text) {
+            await writeSSE({ type: 'thinking', content: part.text });
+          }
+        }
+      }
       const text = chunk.text;
       if (text) {
         chunkCount++;

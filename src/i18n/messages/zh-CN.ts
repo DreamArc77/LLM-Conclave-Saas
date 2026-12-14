@@ -11,6 +11,9 @@ export const zhCN: Messages = {
     welcomeDesc: '一个议题，多个 AI，碰撞出真正的洞见。',
     generating: '生成中...',
     thinking: '思考中...',
+    thinkingActive: '正在思考',
+    thinkingDone: '思考过程',
+    scrollToBottom: '回到底部',
     error: '发生错误',
     collapse: '收起',
     expand: '展开',
@@ -414,5 +417,17 @@ export const zhCN: Messages = {
     noVerdicts: '新的裁决正在准备中。',
     backToHub: '全部裁决',
     disclaimer: 'AI 生成分析，仅供研究与娱乐参考，不构成金融、法律或博彩建议。',
+  },
+  modelUpdate: {
+    eyebrow: '模型更新',
+    title: '全新 Ultra 与旗舰模型现已上线',
+    subtitle:
+      '智囊团模型阵容已全面焕新，新增顶配推理模型并升级多款主力旗舰，前往侧边栏即可切换体验。',
+    astraDesc: '前沿深度推理、系统架构与复杂问题推演。',
+    fableDesc: '细腻思辨、深度洞察与高质量长文表达。',
+    alsoUpgraded: '同步升级',
+    freeBadge: '免费可用',
+    confirm: '前往配置模型',
+    later: '稍后再说',
   },
 };

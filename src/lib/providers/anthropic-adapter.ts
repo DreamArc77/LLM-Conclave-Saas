@@ -29,6 +29,16 @@ export async function streamFromAnthropic({
     ...(system ? { system } : {}),
   });
 
+  stream.on('streamEvent', async (event) => {
+    if (
+      event.type === 'content_block_delta' &&
+      event.delta.type === 'thinking_delta' &&
+      event.delta.thinking
+    ) {
+      await writeSSE({ type: 'thinking', content: event.delta.thinking });
+    }
+  });
+
   stream.on('text', async (text) => {
     await writeSSE({ type: 'chunk', content: text });
   });

@@ -41,6 +41,7 @@ export interface ChatMessage {
   sessionId: string;
   role: 'user' | 'assistant';
   content: string;
+  thinking?: string;
   modelId?: string;
   providerId?: ProviderId;
   displayName?: string;

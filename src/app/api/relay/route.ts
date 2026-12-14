@@ -364,9 +364,13 @@ export async function POST(req: Request): Promise<Response> {
           const messagesForModel = builtPrompt.messages;
 
           let fullContent = '';
+          let fullThinking = '';
           let truncated = false;
           const writeSSE = async (data: { type: string; content?: string; message?: string }) => {
-            if (data.type === 'chunk' && data.content) {
+            if (data.type === 'thinking' && data.content) {
+              fullThinking += data.content;
+              await writeRelaySSE({ type: 'thinking', text: data.content });
+            } else if (data.type === 'chunk' && data.content) {
               fullContent += data.content;
               await writeRelaySSE({ type: 'content', text: data.content });
             }
@@ -410,6 +414,8 @@ export async function POST(req: Request): Promise<Response> {
           const content = fullContent.replace(/\s*\[FINISH\]\s*/gi, '').trim();
           const displayContent = truncated ? `${content}${truncationNote(locale)}` : content;
 
+          const thinking = fullThinking.trim() || undefined;
+
           if (finished) finishedModelIds.add(model.id);
 
           // Include round and modelIndex so client can build deterministic message IDs
@@ -421,6 +427,7 @@ export async function POST(req: Request): Promise<Response> {
             providerId: model.providerId,
             displayName: model.displayName,
             content: displayContent,
+            ...(thinking ? { thinking } : {}),
             finished,
             truncated,
           });

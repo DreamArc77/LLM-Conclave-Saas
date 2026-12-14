@@ -5,6 +5,41 @@ import type { ChatMessageItem, StreamParams, StreamResult } from './types';
 /** OpenRouter-only reasoning controls, not part of the OpenAI SDK type. */
 type OpenRouterReasoning = { max_tokens?: number };
 
+type OpenRouterReasoningDetail = {
+  type?: string;
+  text?: string;
+  summary?: string;
+};
+
+type ExtendedDelta = OpenAI.Chat.Completions.ChatCompletionChunk.Choice.Delta & {
+  reasoning?: string | null;
+  reasoning_content?: string | null;
+  reasoning_details?: OpenRouterReasoningDetail[] | null;
+};
+
+function extractReasoningDelta(delta: ExtendedDelta | undefined): string {
+  if (!delta) return '';
+  if (typeof delta.reasoning === 'string' && delta.reasoning.length > 0) {
+    return delta.reasoning;
+  }
+  if (typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0) {
+    return delta.reasoning_content;
+  }
+  if (Array.isArray(delta.reasoning_details) && delta.reasoning_details.length > 0) {
+    let out = '';
+    for (const item of delta.reasoning_details) {
+      if (!item || typeof item !== 'object') continue;
+      if (item.type === 'reasoning.summary' && typeof item.summary === 'string') {
+        out += item.summary;
+      } else if (item.type === 'reasoning.text' && typeof item.text === 'string') {
+        out += item.text;
+      }
+    }
+    return out;
+  }
+  return '';
+}
+
 type OpenRouterTextPart = {
   type: 'text';
   text: string;
@@ -56,8 +91,14 @@ export async function streamFromOpenAI({
     baseURL: baseUrl || 'https://api.openai.com/v1',
   });
 
-  const buildParams = (enableCacheBlocks: boolean): OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming & {
+  const isOpenRouter = Boolean(baseUrl && baseUrl.includes('openrouter.ai'));
+
+  const buildParams = (
+    enableCacheBlocks: boolean,
+    includeReasoning: boolean
+  ): OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming & {
     reasoning?: OpenRouterReasoning;
+    include_reasoning?: boolean;
   } => {
     const formattedMessages = messages.map((m) =>
       formatMessageForOpenAI(m, enableCacheBlocks)
@@ -72,6 +113,7 @@ export async function streamFromOpenAI({
       ...(onUsage ? { stream_options: { include_usage: true } } : {}),
       ...(maxTokens ? { max_tokens: maxTokens } : {}),
       ...(reasoningMaxTokens ? { reasoning: { max_tokens: reasoningMaxTokens } } : {}),
+      ...(includeReasoning ? { include_reasoning: true } : {}),
     };
   };
 
@@ -81,13 +123,13 @@ export async function streamFromOpenAI({
 
   let stream: AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>;
   try {
-    stream = await client.chat.completions.create(buildParams(useExplicitCacheBlocks));
+    stream = await client.chat.completions.create(buildParams(useExplicitCacheBlocks, isOpenRouter));
   } catch (err) {
-    // Safety fallback: if an upstream provider rejects cache_control block syntax with 400,
-    // retry seamlessly with standard plain-string messages so user debates never fail.
+    // Safety fallback: if an upstream provider rejects cache_control or include_reasoning with 400,
+    // retry seamlessly with plain-string messages so user debates never fail.
     const status = (err as { status?: number })?.status;
-    if (useExplicitCacheBlocks && status === 400) {
-      stream = await client.chat.completions.create(buildParams(false));
+    if ((useExplicitCacheBlocks || isOpenRouter) && status === 400) {
+      stream = await client.chat.completions.create(buildParams(false, false));
     } else {
       throw err;
     }
@@ -95,7 +137,12 @@ export async function streamFromOpenAI({
 
   let finishReason: string | undefined;
   for await (const chunk of stream) {
-    const content = chunk.choices?.[0]?.delta?.content;
+    const delta = chunk.choices?.[0]?.delta as ExtendedDelta | undefined;
+    const thinking = extractReasoningDelta(delta);
+    if (thinking) {
+      await writeSSE({ type: 'thinking', content: thinking });
+    }
+    const content = delta?.content;
     if (content) {
       await writeSSE({ type: 'chunk', content });
     }

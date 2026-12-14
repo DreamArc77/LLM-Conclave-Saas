@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "streamdown/styles.css";
 
 :root {
   --background: #FFFFFF;
@@ -116,4 +117,196 @@ body {
 }
 .prose-lc th { background: #f9fafb; font-weight: 600; }
 .prose-lc hr { border: 0; border-top: 1px solid #e5e7eb; margin: 2em 0; }
+
+/* ---------------------------------------------------------------------------
+ * Gemini-inspired chat streaming animations & markdown typography
+ * --------------------------------------------------------------------------- */
+
+@keyframes gemini-dot-wave {
+  0%, 60%, 100% {
+    transform: translateY(0) scale(0.88);
+    opacity: 0.35;
+  }
+  30% {
+    transform: translateY(-5px) scale(1.06);
+    opacity: 1;
+  }
+}
+
+.gemini-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background-color: #6b7280;
+  display: inline-block;
+  animation: gemini-dot-wave 1.25s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+@media (prefers-color-scheme: dark) {
+  .gemini-dot {
+    background-color: #9ca3af;
+  }
+}
+
+@keyframes gemini-shimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: -100% 50%;
+  }
+}
+
+.gemini-thinking-shimmer {
+  background: linear-gradient(
+    90deg,
+    #6b7280 0%,
+    #6b7280 35%,
+    #111827 50%,
+    #6b7280 65%,
+    #6b7280 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gemini-shimmer 2.4s linear infinite;
+}
+
+@media (prefers-color-scheme: dark) {
+  .gemini-thinking-shimmer {
+    background: linear-gradient(
+      90deg,
+      #9ca3af 0%,
+      #9ca3af 35%,
+      #f3f4f6 50%,
+      #9ca3af 65%,
+      #9ca3af 100%
+    );
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+/* Clean, airy Markdown styles shared by StreamingBubble and AiBubble */
+.chat-markdown {
+  font-size: 0.95rem;
+  line-height: 1.72;
+  color: inherit;
+  word-break: break-word;
+}
+.chat-markdown > :first-child { margin-top: 0; }
+.chat-markdown > :last-child { margin-bottom: 0; }
+.chat-markdown p { margin: 0.65em 0; }
+.chat-markdown h1,
+.chat-markdown h2,
+.chat-markdown h3,
+.chat-markdown h4 {
+  font-weight: 650;
+  line-height: 1.35;
+  margin: 1.15em 0 0.45em;
+  color: #111827;
+}
+.chat-markdown h1 { font-size: 1.25rem; }
+.chat-markdown h2 { font-size: 1.125rem; }
+.chat-markdown h3 { font-size: 1.02rem; }
+.chat-markdown h4 { font-size: 0.96rem; }
+.chat-markdown ul,
+.chat-markdown ol {
+  margin: 0.6em 0;
+  padding-left: 1.45em;
+}
+.chat-markdown ul { list-style: disc; }
+.chat-markdown ol { list-style: decimal; }
+.chat-markdown li { margin: 0.28em 0; }
+.chat-markdown li > p { margin: 0.25em 0; }
+.chat-markdown strong { font-weight: 650; color: #111827; }
+.chat-markdown a {
+  color: #2563eb;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.chat-markdown blockquote {
+  margin: 0.8em 0;
+  padding: 0.35em 0.9em;
+  border-left: 3px solid #cbd5e1;
+  color: #4b5563;
+}
+.chat-markdown code:not(pre code) {
+  background: rgba(15, 23, 42, 0.06);
+  padding: 0.14em 0.38em;
+  border-radius: 5px;
+  font-size: 0.86em;
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.chat-markdown pre {
+  margin: 0.85em 0;
+  padding: 0.85em 1em;
+  border-radius: 10px;
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  background: #0f172a;
+  color: #e2e8f0;
+}
+.chat-markdown pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+.chat-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.85em 0;
+  font-size: 0.88em;
+}
+.chat-markdown th,
+.chat-markdown td {
+  border: 1px solid #e5e7eb;
+  padding: 0.45em 0.7em;
+  text-align: left;
+  vertical-align: top;
+}
+.chat-markdown th {
+  background: rgba(15, 23, 42, 0.04);
+  font-weight: 600;
+}
+.chat-markdown hr {
+  border: 0;
+  border-top: 1px solid #e5e7eb;
+  margin: 1.1em 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  .chat-markdown h1,
+  .chat-markdown h2,
+  .chat-markdown h3,
+  .chat-markdown h4,
+  .chat-markdown strong {
+    color: #f9fafb;
+  }
+  .chat-markdown a {
+    color: #60a5fa;
+  }
+  .chat-markdown blockquote {
+    border-left-color: #475569;
+    color: #9ca3af;
+  }
+  .chat-markdown code:not(pre code) {
+    background: rgba(255, 255, 255, 0.09);
+  }
+  .chat-markdown th,
+  .chat-markdown td {
+    border-color: #374151;
+  }
+  .chat-markdown th {
+    background: rgba(255, 255, 255, 0.05);
+  }
+  .chat-markdown hr {
+    border-top-color: #374151;
+  }
+}
 

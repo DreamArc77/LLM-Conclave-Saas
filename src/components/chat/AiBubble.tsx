@@ -5,11 +5,13 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { ModelLogo } from '@/components/common/ModelLogo';
 import { useT } from '@/hooks/useT';
 import type { ChatMessage } from '@/types/chat';
+import { ThinkingBlock } from './ThinkingBlock';
+import { ChatMarkdown } from './ChatMarkdown';
 
 // Only show collapse toggle when content is taller than this (px)
-const COLLAPSE_THRESHOLD = 160;
-// Collapsed height = ~3 lines (prose line-height ~1.75 × 16px × 3)
-const COLLAPSED_HEIGHT = '5.25rem';
+const COLLAPSE_THRESHOLD = 280;
+// Collapsed height = ~3.5 lines
+const COLLAPSED_HEIGHT = '6rem';
 
 interface AiBubbleProps {
   message: ChatMessage;
@@ -33,42 +35,58 @@ export function AiBubble({ message, isStreaming }: AiBubbleProps) {
   }, [isStreaming, message.content]);
 
   return (
-    <div className="flex justify-start mb-4">
-      <div className="max-w-[80%]">
-        <div className="flex items-center gap-2 mb-1">
-          {message.modelId && (
-            <ModelLogo modelId={message.modelId} displayName={message.displayName || message.modelId} size={20} />
-          )}
-          <span className="text-sm font-medium text-gray-500">
-            {message.displayName || message.modelId}
-          </span>
-          {canCollapse && !isStreaming && (
-            <button
-              onClick={() => setCollapsed((c) => !c)}
-              className="ml-auto flex items-center gap-0.5 text-xs text-gray-400 hover:text-gray-500 dark:hover:text-gray-300 transition-colors"
-            >
-              {collapsed
-                ? <><ChevronDown className="w-3 h-3" />{t('chat.expand')}</>
-                : <><ChevronUp className="w-3 h-3" />{t('chat.collapse')}</>
-              }
-            </button>
-          )}
-        </div>
-        <div className="rounded-2xl rounded-bl-sm bg-gray-100 dark:bg-gray-800 px-4 py-3">
-          <div
-            className="relative"
-            style={collapsed ? { maxHeight: COLLAPSED_HEIGHT, overflow: 'hidden' } : undefined}
+    <div className="mb-6">
+      <div className="flex items-center gap-2.5 mb-1.5">
+        {message.modelId && (
+          <ModelLogo
+            modelId={message.modelId}
+            displayName={message.displayName || message.modelId}
+            size={22}
+          />
+        )}
+        <span className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+          {message.displayName || message.modelId}
+        </span>
+        {canCollapse && !isStreaming && (
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="ml-auto flex items-center gap-0.5 text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
           >
-            <div ref={contentRef} className="prose dark:prose-invert max-w-none whitespace-pre-wrap text-base">
-              {message.content}
-              {isStreaming && (
-                <span className="inline-block w-2 h-4 bg-gray-400 animate-pulse ml-0.5" />
-              )}
-            </div>
-            {collapsed && (
-              <div className="absolute bottom-0 left-0 right-0 h-10 bg-gradient-to-t from-gray-100 dark:from-gray-800 to-transparent pointer-events-none" />
+            {collapsed ? (
+              <>
+                <ChevronDown className="w-3.5 h-3.5" />
+                {t('chat.expand')}
+              </>
+            ) : (
+              <>
+                <ChevronUp className="w-3.5 h-3.5" />
+                {t('chat.collapse')}
+              </>
             )}
+          </button>
+        )}
+      </div>
+
+      <div className="pl-[32px]">
+        {message.thinking && (
+          <ThinkingBlock thinking={message.thinking} isThinkingActive={false} />
+        )}
+
+        <div
+          className="relative"
+          style={
+            collapsed
+              ? { maxHeight: COLLAPSED_HEIGHT, overflow: 'hidden' }
+              : undefined
+          }
+        >
+          <div ref={contentRef} className="text-gray-900 dark:text-gray-100">
+            <ChatMarkdown content={message.content} isStreaming={Boolean(isStreaming)} />
           </div>
+          {collapsed && (
+            <div className="absolute bottom-0 left-0 right-0 h-12 bg-gradient-to-t from-white dark:from-gray-900 to-transparent pointer-events-none" />
+          )}
         </div>
       </div>
     </div>

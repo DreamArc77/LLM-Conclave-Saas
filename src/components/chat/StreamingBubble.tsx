@@ -3,47 +3,81 @@
 import { useChatStore } from '@/stores/chat-store';
 import { useConfigStore } from '@/stores/config-store';
 import { ModelLogo } from '@/components/common/ModelLogo';
+import { useSmoothStream } from '@/hooks/useSmoothStream';
 import { useT } from '@/hooks/useT';
+import { ThinkingBlock } from './ThinkingBlock';
+import { ChatMarkdown } from './ChatMarkdown';
 
 export function StreamingBubble() {
   const relay = useChatStore((s) => s.relay);
+  const models = useConfigStore((s) => s.models);
   const t = useT();
 
-  // Show as long as relay is running and a model has been assigned
-  if (relay.status !== 'running' || relay.currentModelIndex < 0) return null;
+  const isRunning = relay.status === 'running';
+  const enabledModels = models.filter((m) => m.enabled);
+  const activeModel =
+    relay.currentModelIndex >= 0
+      ? enabledModels[relay.currentModelIndex]
+      : enabledModels[0];
 
-  const enabledModels = useConfigStore.getState().getEnabledModels();
-  const activeModel = enabledModels[relay.currentModelIndex];
-  const hasContent = !!relay.streamingContent;
+  const streamKey = `${relay.startedAt ?? 0}-${relay.round}-${relay.currentModelIndex}`;
+  const smoothThinking = useSmoothStream(
+    relay.streamingThinking,
+    isRunning,
+    `${streamKey}-t`
+  );
+  const smoothContent = useSmoothStream(
+    relay.streamingContent,
+    isRunning,
+    `${streamKey}-c`
+  );
+
+  if (!isRunning) return null;
+
+  const displayName =
+    relay.currentModelName || activeModel?.displayName || activeModel?.modelId || '';
+  const hasThinking = smoothThinking.trim().length > 0;
+  const hasContent = smoothContent.length > 0;
 
   return (
-    <div className="flex justify-start mb-4">
-      <div className="max-w-[80%]">
-        <div className="flex items-center gap-2 mb-1">
-          {activeModel?.modelId && (
-            <ModelLogo modelId={activeModel.modelId} displayName={relay.currentModelName} size={20} />
-          )}
-          <span className="text-sm font-medium text-gray-500">
-            {relay.currentModelName}
-          </span>
-          <span className="text-xs text-green-500 animate-pulse">
-            {hasContent ? t('chat.generating') : t('chat.thinking')}
-          </span>
-        </div>
-        <div className="rounded-2xl rounded-bl-sm bg-gray-100 dark:bg-gray-800 px-4 py-3">
-          {hasContent ? (
-            <div className="prose dark:prose-invert max-w-none whitespace-pre-wrap text-base">
-              {relay.streamingContent}
-              <span className="inline-block w-2 h-4 bg-gray-400 animate-pulse ml-0.5" />
-            </div>
-          ) : (
-            <div className="flex items-center gap-1.5 py-1">
-              <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-              <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-              <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
-            </div>
-          )}
-        </div>
+    <div className="mb-6">
+      <div className="flex items-center gap-2.5 mb-1.5">
+        {activeModel?.modelId && (
+          <ModelLogo
+            modelId={activeModel.modelId}
+            displayName={displayName}
+            size={22}
+          />
+        )}
+        <span className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+          {displayName}
+        </span>
+      </div>
+
+      <div className="pl-[32px]">
+        {hasThinking && (
+          <ThinkingBlock
+            key={streamKey}
+            thinking={smoothThinking}
+            isThinkingActive={!hasContent}
+          />
+        )}
+
+        {hasContent ? (
+          <div className="text-gray-900 dark:text-gray-100">
+            <ChatMarkdown content={smoothContent} isStreaming={true} />
+          </div>
+        ) : !hasThinking ? (
+          <div
+            className="flex items-center gap-1.5 py-2.5"
+            role="status"
+            aria-label={t('chat.thinking')}
+          >
+            <span className="gemini-dot" style={{ animationDelay: '0ms' }} />
+            <span className="gemini-dot" style={{ animationDelay: '160ms' }} />
+            <span className="gemini-dot" style={{ animationDelay: '320ms' }} />
+          </div>
+        ) : null}
       </div>
     </div>
   );

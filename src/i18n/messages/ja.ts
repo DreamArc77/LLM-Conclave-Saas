@@ -11,6 +11,9 @@ export const ja: Messages = {
     welcomeDesc: 'ひとつのテーマ、複数の AI、本物の洞察。',
     generating: '生成中...',
     thinking: '考え中...',
+    thinkingActive: '思考中',
+    thinkingDone: '思考プロセスを表示',
+    scrollToBottom: '一番下へスクロール',
     error: 'エラーが発生しました',
     collapse: '折りたたむ',
     expand: '展開する',
@@ -417,5 +420,17 @@ export const ja: Messages = {
     noVerdicts: '新しい判定を準備中です。',
     backToHub: 'すべての判定',
     disclaimer: 'AIによる分析は研究・娯楽目的であり、金融・法律・賭博の助言ではありません。',
+  },
+  modelUpdate: {
+    eyebrow: 'モデルアップデート',
+    title: '最新の Ultra・フラッグシップモデルが登場',
+    subtitle:
+      'カウンシルのモデルラインナップを刷新しました。設定サイドバーから新しい参加モデルを選べます。',
+    astraDesc: '最先端の深い推論・設計・複雑な課題分析に最適。',
+    fableDesc: '繊細な洞察・多角的な分析・高品質な文章生成に強み。',
+    alsoUpgraded: 'その他のアップデート',
+    freeBadge: '無料対応',
+    confirm: 'モデルを設定する',
+    later: 'あとで',
   },
 };

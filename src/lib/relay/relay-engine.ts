@@ -135,33 +135,48 @@ async function triggerBackgroundCompaction(sessionId: string): Promise<void> {
 
 function createEventProcessor(sessionId: string, existingIds: Set<string>, relayRunId: string) {
   let streamingBuffer = '';
+  let thinkingBuffer = '';
   let summaryBuffer = '';
   let summaryMode = false;
   let relayHasEnded = false;
-  let pendingContent = '';
-  let flushTimer: ReturnType<typeof setTimeout> | null = null;
-  const FLUSH_INTERVAL_MS = 120;
+  let hasPendingContent = false;
+  let hasPendingThinking = false;
+  let flushRaf: number | null = null;
+  let flushTimeout: ReturnType<typeof setTimeout> | null = null;
+
+  function performFlush() {
+    flushRaf = null;
+    flushTimeout = null;
+    const store = useChatStore.getState();
+    if (hasPendingThinking) {
+      store.updateStreamingThinking(thinkingBuffer);
+      hasPendingThinking = false;
+    }
+    if (hasPendingContent) {
+      store.updateStreamingContent(streamingBuffer);
+      hasPendingContent = false;
+    }
+  }
 
   function scheduleFlush() {
-    if (flushTimer !== null) return;
-    flushTimer = setTimeout(() => {
-      flushTimer = null;
-      if (pendingContent.length > 0) {
-        useChatStore.getState().updateStreamingContent(streamingBuffer);
-        pendingContent = '';
-      }
-    }, FLUSH_INTERVAL_MS);
+    if (flushRaf !== null || flushTimeout !== null) return;
+    if (typeof requestAnimationFrame === 'function') {
+      flushRaf = requestAnimationFrame(performFlush);
+    } else {
+      flushTimeout = setTimeout(performFlush, 16);
+    }
   }
 
   function flushImmediately() {
-    if (flushTimer !== null) {
-      clearTimeout(flushTimer);
-      flushTimer = null;
+    if (flushRaf !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(flushRaf);
+      flushRaf = null;
     }
-    if (pendingContent.length > 0) {
-      useChatStore.getState().updateStreamingContent(streamingBuffer);
-      pendingContent = '';
+    if (flushTimeout !== null) {
+      clearTimeout(flushTimeout);
+      flushTimeout = null;
     }
+    performFlush();
   }
 
   const handleEvent = async (event: RelaySSEEvent): Promise<void> => {
@@ -169,6 +184,7 @@ function createEventProcessor(sessionId: string, existingIds: Set<string>, relay
       case 'model_start':
         flushImmediately();
         streamingBuffer = '';
+        thinkingBuffer = '';
         useChatStore.getState().setRelayRound(event.round);
         useChatStore.getState().advanceRelay(event.modelIndex, event.displayName);
         break;
@@ -178,20 +194,31 @@ function createEventProcessor(sessionId: string, existingIds: Set<string>, relay
         summaryBuffer = '';
         break;
 
+      case 'thinking':
+        if (!summaryMode && event.text) {
+          thinkingBuffer += event.text;
+          hasPendingThinking = true;
+          scheduleFlush();
+        }
+        break;
+
       case 'content':
         if (summaryMode) {
           summaryBuffer += event.text;
         } else {
           streamingBuffer += event.text;
-          pendingContent += event.text;
+          hasPendingContent = true;
           scheduleFlush();
         }
         break;
 
       case 'model_done': {
         flushImmediately();
+        const finalThinking = (event.thinking ?? thinkingBuffer).trim() || undefined;
         useChatStore.getState().updateStreamingContent('');
+        useChatStore.getState().updateStreamingThinking('');
         streamingBuffer = '';
+        thinkingBuffer = '';
         if (event.content.length > 0) {
           // Deterministic ID — stable across reconnects for the same relay run,
           // unique across different relay runs on the same session (relayRunId)
@@ -201,6 +228,7 @@ function createEventProcessor(sessionId: string, existingIds: Set<string>, relay
             sessionId,
             role: 'assistant',
             content: event.content,
+            ...(finalThinking ? { thinking: finalThinking } : {}),
             modelId: event.modelId,
             providerId: event.providerId as ProviderId,
             displayName: event.displayName,
