@@ -26,11 +26,11 @@ export interface ResolvedUtilityModel {
 }
 
 // Lowercase preset IDs matching PRESET_DEFINITIONS exactly.
-// Compaction and vote-prepare favor the cheapest fast models (~$0.10-$0.14/1M);
-// long-form reports prefer Gemini Flash for long output quality, then cheap fallbacks.
+// Compaction and vote-prepare are input-heavy (~8:1) so DeepSeek V4.1 Flash ($0.05/$0.48)
+// is cheapest, followed by GPT-6 Luna ($0.10/$0.50); long-form reports prefer Gemini Flash.
 const PREFERRED_PRESET_IDS: Record<UtilityPurpose, string[]> = {
-  compact: ['gpt-luna', 'deepseek', 'minimax', 'gemini'],
-  'vote-prepare': ['gpt-luna', 'deepseek', 'gemini', 'minimax'],
+  compact: ['deepseek', 'gpt-luna', 'minimax', 'gemini'],
+  'vote-prepare': ['deepseek', 'gpt-luna', 'gemini', 'minimax'],
   report: ['gemini', 'deepseek', 'gpt-luna', 'minimax'],
 };
 

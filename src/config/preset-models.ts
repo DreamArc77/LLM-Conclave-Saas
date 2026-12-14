@@ -13,7 +13,7 @@ export interface PresetDefinition {
   defaultEnabled?: boolean;
   /**
    * Whether the model is usable with welcome/free credits. The free-tier set is
-   * the default trio (DeepSeek + Gemini + GPT-6 Luna) plus MiniMax M3.1 Flash;
+   * the default trio (DeepSeek + Gemini + GPT-6 Luna) plus MiniMax M4;
    * every other preset requires a credit purchase. Locked models are also
    * rejected server-side.
    */
@@ -24,7 +24,7 @@ export interface PresetDefinition {
   maxInputTokens?: number;
   /** OpenRouter reasoning-token cap for reasoning-heavy models. */
   reasoningMaxTokens?: number;
-  /** Badge label shown on the model card (e.g. "官方", "精选"). Omit to show no badge. */
+  /** Badge label shown on the model card (e.g. "Lite", "Balance", "Flagship", "Ultra"). Omit to show no badge. */
   badge?: string;
   /** Metadata for AI agents selecting models via /api/agent/models. */
   agentMeta?: {
@@ -46,12 +46,15 @@ export interface PresetDefinition {
  *   defaultEnabled   — whether new users get this model turned on by default
  *   freeTier         — whether welcome/free credits may use this model (paid unlocks the rest)
  *
- * Pricing audit (2026-11-16, OpenRouter list prices in USD per 1M tokens):
+ * Pricing audit (2026-12-14, live OpenRouter list prices in USD per 1M tokens):
  *   blended = (4 × input + 1 × output) / 5
  *   Gemini 3.8 Flash ($0.825 / $4.125) is the anchor at 80 credits → 53.87 credits per blended $/1M.
- *   Every slot below sits at or above that anchor-derived floor. GPT-6.1 Sol Pro was below
- *   cost at 90 credits (floor ≈ 194) and Claude Opus 5.5 was marginally below at 335 (floor ≈ 388),
- *   so both were raised. DeepSeek/MiniMax/Grok/Kimi/Qwen keep their existing (above-floor) prices.
+ *   Every slot below sits at or above that anchor-derived floor:
+ *   - openai:       gpt-6.1-sol-pro -> gpt-6.2-sol-pro ($2/$10, unchanged 194 cr)
+ *   - Qwen:         qwen3.8-max-prime -> qwen4-max ($1.425/$4.275, 330 -> 125 cr, floor ≈ 108)
+ *   - gemini-argon: gemini-4-argon (now $4/$20) -> gemini-4-neon ($3/$15, 195 -> 295 cr, floor ≈ 291)
+ *   - minimax:      minimax-m3.1-flash -> minimax-m4 ($0.80/$3.10, 28 -> 72 cr, floor ≈ 68)
+ *   - Ultra tier:   added openai/gpt-6.3-astra & anthropic/claude-fable-5.2 ($8/$40, 780 cr, floor ≈ 776)
  */
 export const PRESET_DEFINITIONS: PresetDefinition[] = [
   {
@@ -61,7 +64,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     displayName: 'DeepSeek V4.1 Flash',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: process.env.OPENROUTER_API_KEY || '',
-    creditsPerRound: 45, // $0.14 / $0.42 per 1M — floor ≈ 11
+    creditsPerRound: 45, // $0.05 / $0.48 per 1M — floor ≈ 8
     defaultEnabled: true,
     freeTier: true,
     maxOutputTokens: 16000,
@@ -102,25 +105,25 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
   {
     id: 'gemini-argon',
     providerId: 'custom',
-    modelId: 'google/gemini-4-argon',
-    displayName: 'Gemini 4 Argon',
+    modelId: 'google/gemini-4-neon',
+    displayName: 'Gemini 4 Neon',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: process.env.OPENROUTER_API_KEY || '',
-    creditsPerRound: 195, // $2 / $10 per 1M — floor ≈ 194
+    creditsPerRound: 295, // $3 / $15 per 1M — floor ≈ 291
     defaultEnabled: false,
     maxOutputTokens: 16000,
     maxInputTokens: 40000,
     badge: 'Flagship',
-    agentMeta: { strengths: ['deep-reasoning', 'multimodal', 'long-context'], tier: 'pro' },
+    agentMeta: { strengths: ['deep-reasoning', 'coding', 'long-context'], tier: 'pro' },
   },
   {
     id: 'openai',
     providerId: 'custom',
-    modelId: 'openai/gpt-6.1-sol-pro',
-    displayName: 'GPT-6.1 Sol Pro',
+    modelId: 'openai/gpt-6.2-sol-pro',
+    displayName: 'GPT-6.2 Sol Pro',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: process.env.OPENROUTER_API_KEY || '',
-    creditsPerRound: 194, // $2 / $10 per 1M — floor ≈ 194 (raised from 90, which was below cost)
+    creditsPerRound: 194, // $2 / $10 per 1M — floor ≈ 194
     defaultEnabled: false,
     maxOutputTokens: 16000,
     maxInputTokens: 40000,
@@ -134,12 +137,40 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     displayName: 'Claude Opus 5.5',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: process.env.OPENROUTER_API_KEY || '',
-    creditsPerRound: 388, // $4 / $20 per 1M — floor ≈ 388 (raised from 335, which was below cost)
+    creditsPerRound: 388, // $4 / $20 per 1M — floor ≈ 388
     defaultEnabled: false,
     maxOutputTokens: 12000,
     maxInputTokens: 40000,
     badge: 'Flagship',
     agentMeta: { strengths: ['nuanced-reasoning', 'writing', 'safety'], tier: 'pro' },
+  },
+  {
+    id: 'openai-astra',
+    providerId: 'custom',
+    modelId: 'openai/gpt-6.3-astra',
+    displayName: 'GPT-6.3 Astra',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    apiKey: process.env.OPENROUTER_API_KEY || '',
+    creditsPerRound: 780, // $8 / $40 per 1M — floor ≈ 776
+    defaultEnabled: false,
+    maxOutputTokens: 16000,
+    maxInputTokens: 40000,
+    badge: 'Ultra',
+    agentMeta: { strengths: ['frontier-reasoning', 'coding', 'architecture'], tier: 'pro' },
+  },
+  {
+    id: 'claude-fable',
+    providerId: 'custom',
+    modelId: 'anthropic/claude-fable-5.2',
+    displayName: 'Claude Fable 5.2',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    apiKey: process.env.OPENROUTER_API_KEY || '',
+    creditsPerRound: 780, // $8 / $40 per 1M — floor ≈ 776
+    defaultEnabled: false,
+    maxOutputTokens: 12000,
+    maxInputTokens: 40000,
+    badge: 'Ultra',
+    agentMeta: { strengths: ['frontier-reasoning', 'deep-analysis', 'coding'], tier: 'pro' },
   },
   {
     id: 'xAI',
@@ -158,17 +189,17 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
   {
     id: 'minimax',
     providerId: 'custom',
-    modelId: 'minimax/minimax-m3.1-flash',
-    displayName: 'MiniMax M3.1 Flash',
+    modelId: 'minimax/minimax-m4',
+    displayName: 'MiniMax M4',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: process.env.OPENROUTER_API_KEY || '',
-    creditsPerRound: 28, // $0.15 / $0.60 per 1M — floor ≈ 13
+    creditsPerRound: 72, // $0.80 / $3.10 per 1M — floor ≈ 68
     defaultEnabled: false,
     freeTier: true,
     maxOutputTokens: 12000,
-    maxInputTokens: 48000,
-    badge: 'Balance',
-    agentMeta: { strengths: ['multi-agent', 'coding', 'chinese'], tier: 'standard' },
+    maxInputTokens: 40000,
+    badge: 'Flagship',
+    agentMeta: { strengths: ['multi-agent', 'coding', 'chinese'], tier: 'pro' },
   },
   {
     id: 'kimi',
@@ -177,7 +208,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     displayName: 'Kimi K3.1 Pro',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: process.env.OPENROUTER_API_KEY || '',
-    creditsPerRound: 308, // $0.2403 / $8.4023 per 1M — floor ≈ 101
+    creditsPerRound: 308, // $0.23 / $8.10 per 1M — floor ≈ 98
     defaultEnabled: false,
     maxOutputTokens: 16000,
     maxInputTokens: 48000,
@@ -187,14 +218,14 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
   {
     id: 'Qwen',
     providerId: 'custom',
-    modelId: 'qwen/qwen3.8-max-prime',
-    displayName: 'Qwen 3.8 Max Prime',
+    modelId: 'qwen/qwen4-max',
+    displayName: 'Qwen4 Max',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: process.env.OPENROUTER_API_KEY || '',
-    creditsPerRound: 330, // $4 / $12 per 1M — floor ≈ 302
+    creditsPerRound: 125, // $1.425 / $4.275 per 1M — floor ≈ 108
     defaultEnabled: false,
     maxOutputTokens: 12000,
-    maxInputTokens: 36000,
+    maxInputTokens: 40000,
     reasoningMaxTokens: 4096,
     badge: 'Flagship',
     agentMeta: { strengths: ['agentic', 'coding', 'chinese'], tier: 'pro' },
