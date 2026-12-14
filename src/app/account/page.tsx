@@ -25,8 +25,8 @@ function buildDevPreviewState(mode: string | undefined): UserPlanState {
   switch (mode) {
     case 'lite':
       return {
-        balance: 1230,
-        quotaTotal: 1500,
+        balance: 2050,
+        quotaTotal: 2500,
         usagePercent: 82,
         planId: 'lite_monthly',
         planTier: 'lite',
@@ -38,8 +38,8 @@ function buildDevPreviewState(mode: string | undefined): UserPlanState {
       };
     case 'pro':
       return {
-        balance: 3330,
-        quotaTotal: 4500,
+        balance: 7400,
+        quotaTotal: 10000,
         usagePercent: 74,
         planId: 'pro_yearly',
         planTier: 'pro',
@@ -51,8 +51,8 @@ function buildDevPreviewState(mode: string | undefined): UserPlanState {
       };
     case 'max':
       return {
-        balance: 2430,
-        quotaTotal: 13500,
+        balance: 6300,
+        quotaTotal: 35000,
         usagePercent: 18,
         planId: 'max_yearly',
         planTier: 'max',

@@ -33,8 +33,8 @@ export interface SubscriptionPlan {
   cycles: number;
   /** Internal credit quota per 30-day cycle (never displayed as raw credits in UI). */
   cycleCredits: number;
-  /** Relative capacity multiplier vs. Lite tier (1x / 3x / 9x). */
-  quotaMultiplier: 1 | 3 | 9;
+  /** Relative capacity multiplier vs. Lite tier (1x / 4x / 14x). */
+  quotaMultiplier: 1 | 4 | 14;
   /** Env var containing the live/test Stripe Price ID. */
   stripePriceEnvKey: string;
   popular?: boolean;
@@ -57,7 +57,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     approxMonthlyCny: 21,
     durationDays: 30,
     cycles: 1,
-    cycleCredits: 1_500,
+    cycleCredits: 2_500,
     quotaMultiplier: 1,
     stripePriceEnvKey: 'STRIPE_PRICE_LITE_MONTHLY',
   },
@@ -72,7 +72,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     savePct: 43,
     durationDays: 365,
     cycles: 12,
-    cycleCredits: 1_500,
+    cycleCredits: 2_500,
     quotaMultiplier: 1,
     stripePriceEnvKey: 'STRIPE_PRICE_LITE_YEARLY',
   },
@@ -86,8 +86,8 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     approxMonthlyCny: 56,
     durationDays: 30,
     cycles: 1,
-    cycleCredits: 4_500,
-    quotaMultiplier: 3,
+    cycleCredits: 10_000,
+    quotaMultiplier: 4,
     stripePriceEnvKey: 'STRIPE_PRICE_PRO_MONTHLY',
     popular: true,
   },
@@ -102,8 +102,8 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     savePct: 58,
     durationDays: 365,
     cycles: 12,
-    cycleCredits: 4_500,
-    quotaMultiplier: 3,
+    cycleCredits: 10_000,
+    quotaMultiplier: 4,
     stripePriceEnvKey: 'STRIPE_PRICE_PRO_YEARLY',
     popular: true,
   },
@@ -117,8 +117,8 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     approxMonthlyCny: 121,
     durationDays: 30,
     cycles: 1,
-    cycleCredits: 13_500,
-    quotaMultiplier: 9,
+    cycleCredits: 35_000,
+    quotaMultiplier: 14,
     stripePriceEnvKey: 'STRIPE_PRICE_MAX_MONTHLY',
   },
   {
@@ -132,8 +132,8 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     savePct: 51,
     durationDays: 365,
     cycles: 12,
-    cycleCredits: 13_500,
-    quotaMultiplier: 9,
+    cycleCredits: 35_000,
+    quotaMultiplier: 14,
     stripePriceEnvKey: 'STRIPE_PRICE_MAX_YEARLY',
   },
 ];

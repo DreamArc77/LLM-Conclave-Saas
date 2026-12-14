@@ -86,9 +86,9 @@ function inferTierFromBalance(balance: number, hasPurchase: boolean): {
   if (!hasPurchase) {
     return { planId: 'free', quotaTotal: Math.max(balance, WELCOME_CREDITS) };
   }
-  if (balance > 9000) return { planId: 'max_monthly', quotaTotal: Math.max(balance, 13_500) };
-  if (balance > 2500) return { planId: 'pro_monthly', quotaTotal: Math.max(balance, 4_500) };
-  if (balance > 0) return { planId: 'lite_monthly', quotaTotal: Math.max(balance, 1_500) };
+  if (balance > 9000) return { planId: 'max_monthly', quotaTotal: Math.max(balance, 35_000) };
+  if (balance > 2500) return { planId: 'pro_monthly', quotaTotal: Math.max(balance, 10_000) };
+  if (balance > 0) return { planId: 'lite_monthly', quotaTotal: Math.max(balance, 2_500) };
   return { planId: 'free', quotaTotal: WELCOME_CREDITS };
 }
 
