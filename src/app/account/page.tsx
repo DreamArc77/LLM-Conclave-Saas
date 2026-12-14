@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { createServerClient, createAdminClient } from '@/lib/supabase/server';
 import { syncUserPlanState, type UserPlanState } from '@/lib/credits/plan';
+import { getLiveFxRates } from '@/lib/fx';
 import { BuyCreditsPanel } from '@/components/billing/BuyCreditsPanel';
 import { TransactionHistory } from '@/components/billing/TransactionHistory';
 import { ApiKeyPanel } from '@/components/billing/ApiKeyPanel';
@@ -83,6 +84,7 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
 
   const cookieStore = await cookies();
   const isCapacitor = cookieStore.get('capacitor')?.value != null;
+  const fxRates = await getLiveFxRates();
 
   let email = 'preview@llmconclave.com';
   let planState: UserPlanState;
@@ -169,7 +171,7 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
           id="plans"
           className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 sm:p-7 shadow-sm"
         >
-          <BuyCreditsPanel currentPlanId={planState.planId} />
+          <BuyCreditsPanel currentPlanId={planState.planId} fxRates={fxRates} />
         </div>
 
         {/* Agent API Key — hidden on Capacitor and dev preview without Supabase */}

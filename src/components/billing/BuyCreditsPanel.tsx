@@ -23,9 +23,11 @@ import { useIsCapacitor } from '@/hooks/useIsWebView';
 import { useLocaleStore } from '@/stores/locale-store';
 import { interpolate } from '@/i18n';
 import { savePendingCheckout } from '@/lib/pending-checkout';
+import { FALLBACK_FX_RATES, type FxRates } from '@/lib/fx';
 
 interface Props {
   currentPlanId?: PlanId;
+  fxRates?: FxRates;
 }
 
 const TIER_FEATURES: Record<PaidPlanTier, string[]> = {
@@ -94,11 +96,14 @@ function formatUsd(val: number): string {
   return Number.isInteger(val) ? `$${val}` : `$${val.toFixed(2)}`;
 }
 
-export function BuyCreditsPanel({ currentPlanId = 'free' }: Props) {
+export function BuyCreditsPanel({
+  currentPlanId = 'free',
+  fxRates = FALLBACK_FX_RATES,
+}: Props) {
   const t = useT();
   const isCapacitor = useIsCapacitor();
   const locale = useLocaleStore((s) => s.locale);
-  const [interval, setInterval] = useState<BillingInterval>('yearly');
+  const [interval, setInterval] = useState<BillingInterval>('monthly');
   const [loading, setLoading] = useState<PaidPlanId | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
@@ -154,7 +159,14 @@ export function BuyCreditsPanel({ currentPlanId = 'free' }: Props) {
   }
 
   const plans = getPlansByInterval(interval);
-  const isZh = locale === 'zh-CN';
+  const localRate =
+    locale === 'zh-CN' ? fxRates.CNY : locale === 'ja' ? fxRates.JPY : null;
+
+  const formatLocal = (usd: number): string => {
+    if (localRate === null) return '';
+    const rounded = Math.round(usd * localRate);
+    return locale === 'ja' ? rounded.toLocaleString('ja-JP') : String(rounded);
+  };
 
   const faqItems = [
     { q: t('billing.faq1Q'), a: t('billing.faq1A') },
@@ -283,18 +295,18 @@ export function BuyCreditsPanel({ currentPlanId = 'free' }: Props) {
 
                 <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
                   {isYearly
-                    ? isZh
-                      ? interpolate(t('billing.yearlyPriceSubZh'), {
-                          moCny: plan.approxMonthlyCny,
+                    ? localRate !== null
+                      ? interpolate(t('billing.yearlyPriceSubLocal'), {
+                          moLocal: formatLocal(plan.monthlyEquivUsd),
                           totalUsd: formatUsd(plan.priceUsd),
-                          totalCny: plan.approxCny,
+                          totalLocal: formatLocal(plan.priceUsd),
                         })
                       : interpolate(t('billing.yearlyPriceSub'), {
                           totalUsd: formatUsd(plan.priceUsd),
                         })
-                    : isZh
-                      ? interpolate(t('billing.monthlyPriceSubZh'), {
-                          totalCny: plan.approxCny,
+                    : localRate !== null
+                      ? interpolate(t('billing.monthlyPriceSubLocal'), {
+                          totalLocal: formatLocal(plan.priceUsd),
                         })
                       : t('billing.monthlyPriceSub')}
                 </p>
