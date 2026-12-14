@@ -52,6 +52,8 @@ const MAX_PRESET_USER_QUERY_TOKENS = 12000;
 const SUMMARY_MAX_INPUT_TOKENS = 48000;
 /** Gemini summaries are cheap; keep enough room for the full meeting-minutes template. */
 const SUMMARY_MAX_OUTPUT_TOKENS = 16000;
+/** Default OpenRouter reasoning effort for preset debate turns (avoids marathon thinking). */
+const DEFAULT_DEBATE_REASONING_EFFORT = 'low' as const;
 
 interface RelayModelInput {
   id: string;
@@ -342,6 +344,10 @@ export async function POST(req: Request): Promise<Response> {
             ? (presetDef.maxOutputTokens ?? DEFAULT_DEBATE_MAX_OUTPUT_TOKENS)
             : undefined;
           const reasoningMaxTokens = presetDef?.reasoningMaxTokens;
+          const reasoningEffort =
+            presetDef && !reasoningMaxTokens
+              ? (presetDef.reasoningEffort ?? DEFAULT_DEBATE_REASONING_EFFORT)
+              : undefined;
 
           const builtPrompt = buildDebatePromptMessages({
             locale,
@@ -387,7 +393,7 @@ export async function POST(req: Request): Promise<Response> {
           try {
             switch (provider.protocol) {
               case 'openai-compatible':
-                await streamFromOpenAI({ apiKey, baseUrl, model: model.modelId, system: systemPrompt, messages: messagesForModel, writeSSE, onUsage, maxTokens, reasoningMaxTokens, onFinish });
+                await streamFromOpenAI({ apiKey, baseUrl, model: model.modelId, system: systemPrompt, messages: messagesForModel, writeSSE, onUsage, maxTokens, reasoningMaxTokens, reasoningEffort, onFinish });
                 break;
               case 'anthropic':
                 await streamFromAnthropic({ apiKey, baseUrl, model: model.modelId, system: systemPrompt, messages: messagesForModel, writeSSE, onUsage, maxTokens, onFinish });
@@ -635,7 +641,7 @@ async function generateSummary(
     const summaryMaxTokens = summaryModel.isPreset ? SUMMARY_MAX_OUTPUT_TOKENS : undefined;
     switch (summaryModel.protocol) {
       case 'openai-compatible':
-        await streamFromOpenAI({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, onFinish });
+        await streamFromOpenAI({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, reasoningEffort: 'low', onFinish });
         break;
       case 'anthropic':
         await streamFromAnthropic({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, onFinish });

@@ -101,7 +101,7 @@ export async function POST(req: Request): Promise<Response> {
   try {
     switch (utilityModel.protocol) {
       case 'openai-compatible':
-        await streamFromOpenAI({ apiKey: utilityModel.apiKey, baseUrl: utilityModel.baseUrl, model: utilityModel.modelId, messages: [{ role: 'user', content: prompt }], writeSSE, maxTokens: 2048 });
+        await streamFromOpenAI({ apiKey: utilityModel.apiKey, baseUrl: utilityModel.baseUrl, model: utilityModel.modelId, messages: [{ role: 'user', content: prompt }], writeSSE, maxTokens: 2048, reasoningEffort: 'minimal' });
         break;
       case 'anthropic':
         await streamFromAnthropic({ apiKey: utilityModel.apiKey, baseUrl: utilityModel.baseUrl, model: utilityModel.modelId, messages: [{ role: 'user', content: prompt }], writeSSE, maxTokens: 2048 });

@@ -1,4 +1,5 @@
 import type { ProviderId } from '@/types/config';
+import type { ReasoningEffort } from '@/lib/providers/types';
 
 export interface PresetDefinition {
   id: string;
@@ -22,8 +23,10 @@ export interface PresetDefinition {
   maxOutputTokens?: number;
   /** Prompt-token budget before older debate context is trimmed. */
   maxInputTokens?: number;
-  /** OpenRouter reasoning-token cap for reasoning-heavy models. */
+  /** OpenRouter reasoning-token cap (mutually exclusive with reasoningEffort). */
   reasoningMaxTokens?: number;
+  /** OpenRouter unified reasoning effort level; presets default to 'low' in debate relay. */
+  reasoningEffort?: ReasoningEffort;
   /** Badge label shown on the model card (e.g. "Lite", "Balance", "Flagship", "Ultra"). Omit to show no badge. */
   badge?: string;
   /** Metadata for AI agents selecting models via /api/agent/models. */
@@ -226,7 +229,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     defaultEnabled: false,
     maxOutputTokens: 12000,
     maxInputTokens: 40000,
-    reasoningMaxTokens: 4096,
+    reasoningMaxTokens: 1536,
     badge: 'Flagship',
     agentMeta: { strengths: ['agentic', 'coding', 'chinese'], tier: 'pro' },
   },

@@ -25,6 +25,8 @@ export interface StreamResult {
   truncated: boolean;
 }
 
+export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+
 export interface StreamParams {
   apiKey: string;
   baseUrl?: string | null;
@@ -35,8 +37,10 @@ export interface StreamParams {
   onUsage?: (usage: UsageData) => void;
   /** Hard completion-token cap for this call. */
   maxTokens?: number;
-  /** OpenRouter reasoning-token cap (reasoning models only). */
+  /** OpenRouter reasoning-token cap (mutually exclusive with reasoningEffort). */
   reasoningMaxTokens?: number;
+  /** OpenRouter unified reasoning effort level (e.g. 'low', 'minimal'). */
+  reasoningEffort?: ReasoningEffort;
   /** Called once the stream ends, with the normalized stop reason. */
   onFinish?: (result: StreamResult) => void;
 }

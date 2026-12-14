@@ -103,19 +103,19 @@ export async function generateReportMarkdown(
       case 'openai-compatible':
         await streamFromOpenAI({
           apiKey: utilityModel.apiKey, baseUrl: utilityModel.baseUrl, model: utilityModel.modelId,
-          messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens, onFinish,
+          messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens, reasoningEffort: 'low', onFinish,
         });
         break;
       case 'anthropic':
         await streamFromAnthropic({
           apiKey: utilityModel.apiKey, baseUrl: utilityModel.baseUrl, model: utilityModel.modelId,
-          messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens, onFinish,
+          messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens, reasoningEffort: 'low', onFinish,
         });
         break;
       case 'google-gemini':
         await streamFromGemini({
           apiKey: utilityModel.apiKey, baseUrl: utilityModel.baseUrl, model: utilityModel.modelId,
-          messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens, onFinish,
+          messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens, reasoningEffort: 'low', onFinish,
         });
         break;
       default:
