@@ -2,6 +2,7 @@ import type Stripe from 'stripe';
 import { getStripe } from '@/lib/stripe';
 import { createServerClient, createAdminClient } from '@/lib/supabase/server';
 import { findSubscriptionPlan } from '@/config/credit-packages';
+import { getAutoRenewDisclosure } from '@/lib/billing/stripe-helpers';
 
 const REUSE_MIN_REMAINING_MS = 15 * 60 * 1000;
 
@@ -18,6 +19,7 @@ function isReusableOpenSession(
     userId: string;
     planId: string;
     locale: Stripe.Checkout.SessionCreateParams.Locale;
+    enableAutoRenew: boolean;
   }
 ): boolean {
   if (session.status !== 'open' || session.payment_status !== 'unpaid' || !session.url) {
@@ -37,6 +39,12 @@ function isReusableOpenSession(
     return false;
   }
   if (session.metadata?.wechatPayClient !== 'web' && !pmTypes.includes('wechat_pay')) {
+    return false;
+  }
+  if (opts.enableAutoRenew && session.metadata?.autoRenewEligible !== '1') {
+    return false;
+  }
+  if (!opts.enableAutoRenew && session.metadata?.autoRenewEligible === '1') {
     return false;
   }
   if (opts.locale !== 'auto' && session.locale && session.locale !== opts.locale) {
@@ -86,6 +94,10 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json({ error: 'Price not configured' }, { status: 500 });
   }
 
+  const recurringPriceId = process.env[plan.stripeRecurringPriceEnvKey];
+  const enableAutoRenew =
+    Boolean(recurringPriceId) && process.env.DISABLE_CARD_AUTO_RENEW !== 'true';
+
   let stripe: ReturnType<typeof getStripe>;
   try {
     stripe = getStripe();
@@ -133,6 +145,7 @@ export async function POST(req: Request): Promise<Response> {
           userId: user.id,
           planId: plan.id,
           locale,
+          enableAutoRenew,
         })
       );
       if (reusable?.url) {
@@ -142,16 +155,32 @@ export async function POST(req: Request): Promise<Response> {
       // Non-fatal: fall through to creating a fresh session.
     }
 
+    const paymentMethodOptions: Stripe.Checkout.SessionCreateParams.PaymentMethodOptions = {
+      // Always supply WeChat Pay web config so VPN buyers see WeChat Pay.
+      wechat_pay: { client: 'web' },
+      // Save reusable payment methods (Card / Apple Pay / Google Pay / Link) for
+      // off-session recurring renewals without hiding Alipay or WeChat Pay.
+      ...(enableAutoRenew
+        ? {
+            card: { setup_future_usage: 'off_session' },
+            link: { setup_future_usage: 'off_session' },
+          }
+        : {}),
+    };
+
     const params: Stripe.Checkout.SessionCreateParams = {
       customer: customerId,
       line_items: [{ price: priceId, quantity: 1 }],
       mode: 'payment',
       locale,
-      // Keep dynamic payment methods enabled (Alipay, WeChat Pay, Apple Pay, Card)
-      // and always supply WeChat Pay web config so VPN buyers see WeChat Pay.
-      payment_method_options: {
-        wechat_pay: { client: 'web' },
-      },
+      payment_method_options: paymentMethodOptions,
+      ...(enableAutoRenew
+        ? {
+            custom_text: {
+              submit: { message: getAutoRenewDisclosure(locale) },
+            },
+          }
+        : {}),
       // `{CHECKOUT_SESSION_ID}` is expanded by Stripe — lets /account verify the
       // real outcome instead of trusting the redirect alone.
       success_url: `${appUrl}/account?payment=success&session_id={CHECKOUT_SESSION_ID}`,
@@ -167,6 +196,7 @@ export async function POST(req: Request): Promise<Response> {
         cycleCredits: String(plan.cycleCredits),
         credits: String(plan.cycleCredits),
         wechatPayClient: 'web',
+        ...(enableAutoRenew ? { autoRenewEligible: '1' } : {}),
       },
     };
 

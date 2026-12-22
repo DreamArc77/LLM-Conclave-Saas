@@ -35,6 +35,10 @@ function buildDevPreviewState(mode: string | undefined): UserPlanState {
         planExpiresAt: in30Days,
         cycleResetsAt: null,
         unlocked: true,
+        subscriptionId: null,
+        subscriptionStatus: null,
+        cancelAtPeriodEnd: false,
+        autoRenew: false,
       };
     case 'pro':
       return {
@@ -48,6 +52,10 @@ function buildDevPreviewState(mode: string | undefined): UserPlanState {
         planExpiresAt: in335Days,
         cycleResetsAt: in12Days,
         unlocked: true,
+        subscriptionId: 'sub_preview_pro',
+        subscriptionStatus: 'trialing',
+        cancelAtPeriodEnd: false,
+        autoRenew: true,
       };
     case 'max':
       return {
@@ -61,6 +69,10 @@ function buildDevPreviewState(mode: string | undefined): UserPlanState {
         planExpiresAt: in335Days,
         cycleResetsAt: in12Days,
         unlocked: true,
+        subscriptionId: 'sub_preview_max',
+        subscriptionStatus: 'active',
+        cancelAtPeriodEnd: true,
+        autoRenew: false,
       };
     default:
       return {
@@ -74,6 +86,10 @@ function buildDevPreviewState(mode: string | undefined): UserPlanState {
         planExpiresAt: null,
         cycleResetsAt: null,
         unlocked: false,
+        subscriptionId: null,
+        subscriptionStatus: null,
+        cancelAtPeriodEnd: false,
+        autoRenew: false,
       };
   }
 }
@@ -163,6 +179,11 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
             isYearly={planState.isYearly}
             planExpiresAt={planState.planExpiresAt}
             cycleResetsAt={planState.cycleResetsAt}
+            hasSubscription={Boolean(planState.subscriptionId)}
+            autoRenew={planState.autoRenew}
+            subscriptionStatus={planState.subscriptionStatus}
+            cancelAtPeriodEnd={planState.cancelAtPeriodEnd}
+            isDevPreview={isDevPreview}
           />
         </div>
 

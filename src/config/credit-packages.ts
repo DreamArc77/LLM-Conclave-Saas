@@ -35,8 +35,10 @@ export interface SubscriptionPlan {
   cycleCredits: number;
   /** Relative capacity multiplier vs. Lite tier (1x / 4x / 14x). */
   quotaMultiplier: 1 | 4 | 14;
-  /** Env var containing the live/test Stripe Price ID. */
+  /** Env var containing the live/test one-time Stripe Price ID (Checkout). */
   stripePriceEnvKey: string;
+  /** Env var containing the live/test recurring Stripe Price ID (Card/Apple Pay/Link auto-renew). */
+  stripeRecurringPriceEnvKey: string;
   popular?: boolean;
 }
 
@@ -60,6 +62,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     cycleCredits: 2_500,
     quotaMultiplier: 1,
     stripePriceEnvKey: 'STRIPE_PRICE_LITE_MONTHLY',
+    stripeRecurringPriceEnvKey: 'STRIPE_RECURRING_PRICE_LITE_MONTHLY',
   },
   {
     id: 'lite_yearly',
@@ -75,6 +78,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     cycleCredits: 2_500,
     quotaMultiplier: 1,
     stripePriceEnvKey: 'STRIPE_PRICE_LITE_YEARLY',
+    stripeRecurringPriceEnvKey: 'STRIPE_RECURRING_PRICE_LITE_YEARLY',
   },
   {
     id: 'pro_monthly',
@@ -89,6 +93,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     cycleCredits: 10_000,
     quotaMultiplier: 4,
     stripePriceEnvKey: 'STRIPE_PRICE_PRO_MONTHLY',
+    stripeRecurringPriceEnvKey: 'STRIPE_RECURRING_PRICE_PRO_MONTHLY',
     popular: true,
   },
   {
@@ -105,6 +110,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     cycleCredits: 10_000,
     quotaMultiplier: 4,
     stripePriceEnvKey: 'STRIPE_PRICE_PRO_YEARLY',
+    stripeRecurringPriceEnvKey: 'STRIPE_RECURRING_PRICE_PRO_YEARLY',
     popular: true,
   },
   {
@@ -120,6 +126,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     cycleCredits: 35_000,
     quotaMultiplier: 14,
     stripePriceEnvKey: 'STRIPE_PRICE_MAX_MONTHLY',
+    stripeRecurringPriceEnvKey: 'STRIPE_RECURRING_PRICE_MAX_MONTHLY',
   },
   {
     id: 'max_yearly',
@@ -135,12 +142,21 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     cycleCredits: 35_000,
     quotaMultiplier: 14,
     stripePriceEnvKey: 'STRIPE_PRICE_MAX_YEARLY',
+    stripeRecurringPriceEnvKey: 'STRIPE_RECURRING_PRICE_MAX_YEARLY',
   },
 ];
 
 export function findSubscriptionPlan(planId: string | null | undefined): SubscriptionPlan | undefined {
   if (!planId) return undefined;
   return SUBSCRIPTION_PLANS.find((p) => p.id === planId);
+}
+
+export function findSubscriptionPlanByRecurringPriceId(
+  priceId: string | null | undefined,
+  env: Record<string, string | undefined> = process.env
+): SubscriptionPlan | undefined {
+  if (!priceId) return undefined;
+  return SUBSCRIPTION_PLANS.find((p) => env[p.stripeRecurringPriceEnvKey] === priceId);
 }
 
 export function getPlansByInterval(interval: BillingInterval): SubscriptionPlan[] {

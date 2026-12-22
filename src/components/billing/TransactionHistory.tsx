@@ -24,6 +24,9 @@ function formatEventLabel(
   if (event.type === 'cycle_refresh') {
     return t('billing.txCycleRefresh');
   }
+  if (desc.includes('renewal')) {
+    return t('billing.txSubscriptionRenewal');
+  }
   if (desc.includes('max') && desc.includes('yearly')) return t('billing.txMaxYearly');
   if (desc.includes('max')) return t('billing.txMaxMonthly');
   if (desc.includes('pro') && desc.includes('yearly')) return t('billing.txProYearly');

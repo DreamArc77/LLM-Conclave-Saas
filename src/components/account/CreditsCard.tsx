@@ -1,6 +1,15 @@
 'use client';
 
-import { Calendar, Crown, RefreshCw, Sparkles } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import {
+  AlertTriangle,
+  Calendar,
+  Crown,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
 import { useT } from '@/hooks/useT';
 import { interpolate } from '@/i18n';
 import type { PlanTier } from '@/config/credit-packages';
@@ -11,6 +20,11 @@ interface Props {
   isYearly: boolean;
   planExpiresAt: string | null;
   cycleResetsAt: string | null;
+  hasSubscription?: boolean;
+  autoRenew?: boolean;
+  subscriptionStatus?: string | null;
+  cancelAtPeriodEnd?: boolean;
+  isDevPreview?: boolean;
 }
 
 const TIER_META: Record<
@@ -57,8 +71,35 @@ export function CreditsCard({
   isYearly,
   planExpiresAt,
   cycleResetsAt,
+  hasSubscription = false,
+  autoRenew = false,
+  subscriptionStatus = null,
+  cancelAtPeriodEnd = false,
+  isDevPreview = false,
 }: Props) {
   const t = useT();
+  const [portalLoading, setPortalLoading] = useState(false);
+  const [portalError, setPortalError] = useState<string | null>(null);
+
+  const handleOpenPortal = useCallback(async () => {
+    if (portalLoading || isDevPreview) return;
+    setPortalError(null);
+    setPortalLoading(true);
+    try {
+      const res = await fetch('/api/billing/portal', { method: 'POST' });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (res.ok && data.url) {
+        window.location.assign(data.url);
+        return;
+      }
+      setPortalError(data.error || t('account.portalError'));
+      setPortalLoading(false);
+    } catch {
+      setPortalError(t('billing.networkError'));
+      setPortalLoading(false);
+    }
+  }, [isDevPreview, portalLoading, t]);
+
   const meta = TIER_META[planTier];
   const barColor =
     usagePercent <= 10
@@ -67,8 +108,28 @@ export function CreditsCard({
         ? 'bg-amber-500'
         : meta.barClass;
 
+  const isPastDue = subscriptionStatus === 'past_due';
+
   return (
     <div className="space-y-4">
+      {isPastDue && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 dark:border-amber-700/80 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>{t('account.pastDueNotice')}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleOpenPortal}
+            disabled={portalLoading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold bg-amber-600 hover:bg-amber-700 text-white transition-colors disabled:opacity-50"
+          >
+            {portalLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {t('account.updatePaymentMethod')}
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           {planTier === 'free' ? (
@@ -107,7 +168,7 @@ export function CreditsCard({
         />
       </div>
 
-      {/* Meta footer: expiry / cycle reset / free hint */}
+      {/* Meta footer: expiry / renewal / cycle reset / manage subscription */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
         {planTier === 'free' ? (
           <span>{t('account.freeUsageHint')}</span>
@@ -116,7 +177,11 @@ export function CreditsCard({
             {planExpiresAt && (
               <span className="inline-flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5" />
-                {interpolate(t('account.validUntil'), { date: formatDate(planExpiresAt) })}
+                {autoRenew
+                  ? interpolate(t('account.renewsOn'), { date: formatDate(planExpiresAt) })
+                  : hasSubscription && cancelAtPeriodEnd
+                    ? interpolate(t('account.cancelsOn'), { date: formatDate(planExpiresAt) })
+                    : interpolate(t('account.validUntil'), { date: formatDate(planExpiresAt) })}
               </span>
             )}
             {isYearly && cycleResetsAt && (
@@ -127,10 +192,32 @@ export function CreditsCard({
             )}
           </div>
         )}
-        <span>
-          {planTier === 'free' ? t('account.flagshipLockedNote') : t('account.flagshipUnlockedNote')}
-        </span>
+
+        <div className="flex items-center gap-3">
+          <span>
+            {planTier === 'free' ? t('account.flagshipLockedNote') : t('account.flagshipUnlockedNote')}
+          </span>
+          {hasSubscription && (
+            <button
+              type="button"
+              onClick={handleOpenPortal}
+              disabled={portalLoading}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium transition-colors disabled:opacity-50"
+            >
+              {portalLoading ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <ExternalLink className="w-3 h-3" />
+              )}
+              <span>{t('account.manageSubscription')}</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {portalError && (
+        <p className="text-xs text-red-600 dark:text-red-400">{portalError}</p>
+      )}
     </div>
   );
 }
