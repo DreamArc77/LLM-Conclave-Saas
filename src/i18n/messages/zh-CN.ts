@@ -15,6 +15,7 @@ export const zhCN: Messages = {
     thinkingDone: '思考过程',
     scrollToBottom: '回到底部',
     error: '发生错误',
+    modelBusyError: '当前模型暂时繁忙，请稍后再试',
     collapse: '收起',
     expand: '展开',
   },

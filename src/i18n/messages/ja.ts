@@ -15,6 +15,7 @@ export const ja: Messages = {
     thinkingDone: '思考プロセスを表示',
     scrollToBottom: '一番下へスクロール',
     error: 'エラーが発生しました',
+    modelBusyError: 'このモデルは一時的に混雑しています。しばらくしてからもう一度お試しください。',
     collapse: '折りたたむ',
     expand: '展開する',
   },

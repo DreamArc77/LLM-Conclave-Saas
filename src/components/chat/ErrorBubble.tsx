@@ -1,9 +1,8 @@
 'use client';
 
-import { AlertCircle } from 'lucide-react';
-import { ProviderLogo } from '@/components/common/ProviderLogo';
+import { Clock } from 'lucide-react';
+import { ModelLogo } from '@/components/common/ModelLogo';
 import type { ChatMessage } from '@/types/chat';
-import type { ProviderId } from '@/types/config';
 import { useT } from '@/hooks/useT';
 
 interface ErrorBubbleProps {
@@ -12,24 +11,24 @@ interface ErrorBubbleProps {
 
 export function ErrorBubble({ message }: ErrorBubbleProps) {
   const t = useT();
+  const displayName = message.displayName || message.modelId;
+
   return (
-    <div className="flex justify-start mb-4">
-      <div className="max-w-[80%]">
-        <div className="flex items-center gap-2 mb-1">
-          {message.providerId && (
-            <ProviderLogo providerId={message.providerId as ProviderId} size={20} />
+    <div className="mb-6">
+      {displayName && (
+        <div className="flex items-center gap-2.5 mb-1.5">
+          {message.modelId && (
+            <ModelLogo modelId={message.modelId} displayName={displayName} size={22} />
           )}
-          <span className="text-sm font-medium text-gray-500">
-            {message.displayName || message.modelId}
+          <span className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+            {displayName}
           </span>
         </div>
-        <div className="rounded-2xl rounded-bl-sm bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-4 py-3">
-          <div className="flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 text-red-500 mt-0.5 flex-shrink-0" />
-            <p className="text-base text-red-600 dark:text-red-400">
-              {message.errorMessage || t('chat.error')}
-            </p>
-          </div>
+      )}
+      <div className={displayName ? 'pl-[32px]' : ''}>
+        <div className="inline-flex items-center gap-2 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 px-3.5 py-2.5 text-sm text-amber-800 dark:text-amber-200">
+          <Clock className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
+          <span>{message.errorMessage || t('chat.modelBusyError')}</span>
         </div>
       </div>
     </div>

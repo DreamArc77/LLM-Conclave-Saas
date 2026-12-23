@@ -13,6 +13,7 @@ export const en = {
     thinkingDone: 'Show thinking',
     scrollToBottom: 'Scroll to bottom',
     error: 'An error occurred',
+    modelBusyError: 'This model is temporarily busy. Please try again later.',
     collapse: 'Collapse',
     expand: 'Expand',
   },

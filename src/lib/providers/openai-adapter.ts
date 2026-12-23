@@ -3,7 +3,7 @@ import { isTruncatedFinishReason } from './truncation';
 import type { ChatMessageItem, ReasoningEffort, StreamParams, StreamResult } from './types';
 
 /** OpenRouter-only reasoning controls, not part of the OpenAI SDK type. */
-type OpenRouterReasoning = { max_tokens?: number; effort?: ReasoningEffort };
+type OpenRouterReasoning = { max_tokens?: number; effort?: ReasoningEffort; enabled?: boolean };
 
 type OpenRouterReasoningDetail = {
   type?: string;
@@ -85,6 +85,7 @@ export async function streamFromOpenAI({
   maxTokens,
   reasoningMaxTokens,
   reasoningEffort,
+  reasoningEnabled,
   onFinish,
 }: StreamParams): Promise<StreamResult> {
   const client = new OpenAI({
@@ -109,14 +110,16 @@ export async function streamFromOpenAI({
       : formattedMessages;
 
     // OpenRouter forbids sending both `effort` and `max_tokens` together.
-    // When `reasoning` is supplied (without exclude:true), OpenRouter streams
-    // reasoning deltas automatically without needing legacy `include_reasoning`.
+    // When `reasoningEnabled === false`, explicitly disable thinking so utility
+    // tasks (e.g. compaction) don't exhaust max_tokens on internal reasoning.
     const reasoningParam: OpenRouterReasoning | undefined = enableReasoning
-      ? reasoningMaxTokens
-        ? { max_tokens: reasoningMaxTokens }
-        : reasoningEffort
-          ? { effort: reasoningEffort }
-          : undefined
+      ? reasoningEnabled === false
+        ? { enabled: false }
+        : reasoningMaxTokens
+          ? { max_tokens: reasoningMaxTokens }
+          : reasoningEffort
+            ? { effort: reasoningEffort }
+            : undefined
       : undefined;
 
     return {
@@ -126,7 +129,9 @@ export async function streamFromOpenAI({
       ...(onUsage ? { stream_options: { include_usage: true } } : {}),
       ...(maxTokens ? { max_tokens: maxTokens } : {}),
       ...(reasoningParam ? { reasoning: reasoningParam } : {}),
-      ...(!reasoningParam && enableReasoning && isOpenRouter ? { include_reasoning: true } : {}),
+      ...(!reasoningParam && enableReasoning && isOpenRouter && reasoningEnabled !== false
+        ? { include_reasoning: true }
+        : {}),
     };
   };
 
@@ -134,7 +139,9 @@ export async function streamFromOpenAI({
     supportsExplicitOpenRouterCache(baseUrl, model) &&
     messages.some((m) => !!(m.parts && m.parts.length > 0 && m.role === 'user'));
 
-  const shouldSendReasoning = Boolean(isOpenRouter || reasoningMaxTokens || reasoningEffort);
+  const shouldSendReasoning = Boolean(
+    isOpenRouter || reasoningMaxTokens || reasoningEffort || reasoningEnabled !== undefined
+  );
 
   let stream: AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>;
   try {

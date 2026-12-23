@@ -126,7 +126,7 @@ export async function compactConversation(
         writeSSE,
         onUsage,
         maxTokens: COMPACTION_MAX_OUTPUT_TOKENS,
-        reasoningEffort: 'minimal',
+        reasoningEnabled: false,
       });
       break;
     case 'anthropic':
@@ -138,7 +138,7 @@ export async function compactConversation(
         writeSSE,
         onUsage,
         maxTokens: COMPACTION_MAX_OUTPUT_TOKENS,
-        reasoningEffort: 'minimal',
+        reasoningEnabled: false,
       });
       break;
     case 'google-gemini':
@@ -150,7 +150,7 @@ export async function compactConversation(
         writeSSE,
         onUsage,
         maxTokens: COMPACTION_MAX_OUTPUT_TOKENS,
-        reasoningEffort: 'minimal',
+        reasoningEnabled: false,
       });
       break;
     default:

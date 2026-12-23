@@ -70,8 +70,9 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     creditsPerRound: 45, // $0.05 / $0.48 per 1M — floor ≈ 8
     defaultEnabled: true,
     freeTier: true,
-    maxOutputTokens: 16000,
+    maxOutputTokens: 6000,
     maxInputTokens: 48000,
+    reasoningMaxTokens: 1024,
     badge: 'Lite',
     agentMeta: { strengths: ['logical', 'concise', 'fast'], tier: 'lite' },
   },
@@ -85,7 +86,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     creditsPerRound: 80, // pricing anchor: $0.825 / $4.125 per 1M
     defaultEnabled: true,
     freeTier: true,
-    maxOutputTokens: 12000,
+    maxOutputTokens: 6000,
     maxInputTokens: 40000,
     badge: 'Balance',
     agentMeta: { strengths: ['analytical', 'creative', 'balanced'], tier: 'standard' },
@@ -100,7 +101,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     creditsPerRound: 10, // $0.10 / $0.50 per 1M — floor ≈ 10
     defaultEnabled: true,
     freeTier: true,
-    maxOutputTokens: 12000,
+    maxOutputTokens: 6000,
     maxInputTokens: 36000,
     badge: 'Balance',
     agentMeta: { strengths: ['balanced', 'instruction-following', 'fast'], tier: 'standard' },
@@ -114,7 +115,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     apiKey: process.env.OPENROUTER_API_KEY || '',
     creditsPerRound: 295, // $3 / $15 per 1M — floor ≈ 291
     defaultEnabled: false,
-    maxOutputTokens: 16000,
+    maxOutputTokens: 6000,
     maxInputTokens: 40000,
     badge: 'Flagship',
     agentMeta: { strengths: ['deep-reasoning', 'coding', 'long-context'], tier: 'pro' },
@@ -128,7 +129,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     apiKey: process.env.OPENROUTER_API_KEY || '',
     creditsPerRound: 194, // $2 / $10 per 1M — floor ≈ 194
     defaultEnabled: false,
-    maxOutputTokens: 16000,
+    maxOutputTokens: 6000,
     maxInputTokens: 40000,
     badge: 'Flagship',
     agentMeta: { strengths: ['reasoning', 'coding', 'instruction-following'], tier: 'pro' },
@@ -142,7 +143,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     apiKey: process.env.OPENROUTER_API_KEY || '',
     creditsPerRound: 388, // $4 / $20 per 1M — floor ≈ 388
     defaultEnabled: false,
-    maxOutputTokens: 12000,
+    maxOutputTokens: 6000,
     maxInputTokens: 40000,
     badge: 'Flagship',
     agentMeta: { strengths: ['nuanced-reasoning', 'writing', 'safety'], tier: 'pro' },
@@ -156,7 +157,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     apiKey: process.env.OPENROUTER_API_KEY || '',
     creditsPerRound: 780, // $8 / $40 per 1M — floor ≈ 776
     defaultEnabled: false,
-    maxOutputTokens: 16000,
+    maxOutputTokens: 8000,
     maxInputTokens: 40000,
     badge: 'Ultra',
     agentMeta: { strengths: ['frontier-reasoning', 'coding', 'architecture'], tier: 'pro' },
@@ -170,7 +171,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     apiKey: process.env.OPENROUTER_API_KEY || '',
     creditsPerRound: 780, // $8 / $40 per 1M — floor ≈ 776
     defaultEnabled: false,
-    maxOutputTokens: 12000,
+    maxOutputTokens: 8000,
     maxInputTokens: 40000,
     badge: 'Ultra',
     agentMeta: { strengths: ['frontier-reasoning', 'deep-analysis', 'coding'], tier: 'pro' },
@@ -184,7 +185,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     apiKey: process.env.OPENROUTER_API_KEY || '',
     creditsPerRound: 375, // $2 / $6 per 1M — floor ≈ 151
     defaultEnabled: false,
-    maxOutputTokens: 24000,
+    maxOutputTokens: 6000,
     maxInputTokens: 48000,
     badge: 'Flagship',
     agentMeta: { strengths: ['real-time-knowledge', 'wit', 'systems-thinking'], tier: 'pro' },
@@ -199,7 +200,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     creditsPerRound: 72, // $0.80 / $3.10 per 1M — floor ≈ 68
     defaultEnabled: false,
     freeTier: true,
-    maxOutputTokens: 12000,
+    maxOutputTokens: 6000,
     maxInputTokens: 40000,
     badge: 'Flagship',
     agentMeta: { strengths: ['multi-agent', 'coding', 'chinese'], tier: 'pro' },
@@ -213,7 +214,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     apiKey: process.env.OPENROUTER_API_KEY || '',
     creditsPerRound: 308, // $0.23 / $8.10 per 1M — floor ≈ 98
     defaultEnabled: false,
-    maxOutputTokens: 16000,
+    maxOutputTokens: 6000,
     maxInputTokens: 48000,
     badge: 'Balance',
     agentMeta: { strengths: ['long-context', 'research', 'coding'], tier: 'standard' },
@@ -227,9 +228,9 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     apiKey: process.env.OPENROUTER_API_KEY || '',
     creditsPerRound: 125, // $1.425 / $4.275 per 1M — floor ≈ 108
     defaultEnabled: false,
-    maxOutputTokens: 12000,
+    maxOutputTokens: 6000,
     maxInputTokens: 40000,
-    reasoningMaxTokens: 1536,
+    reasoningMaxTokens: 1024,
     badge: 'Flagship',
     agentMeta: { strengths: ['agentic', 'coding', 'chinese'], tier: 'pro' },
   },

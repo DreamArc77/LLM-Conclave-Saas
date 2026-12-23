@@ -43,7 +43,7 @@ export const dynamic = 'force-dynamic';
 /** How long a user's "one active relay" slot is held before the TTL releases it. */
 const RELAY_USER_LOCK_TTL_SEC = 20 * 60;
 /** Fallback completion cap for presets without an explicit per-model value. */
-const DEFAULT_DEBATE_MAX_OUTPUT_TOKENS = 16000;
+const DEFAULT_DEBATE_MAX_OUTPUT_TOKENS = 6000;
 /** Fallback prompt budget for presets without an explicit per-model value. */
 const DEFAULT_DEBATE_MAX_INPUT_TOKENS = 48000;
 /** Hard single-query cap for preset runs so pasted mega-documents can't blow budgets. */
@@ -51,7 +51,7 @@ const MAX_PRESET_USER_QUERY_TOKENS = 12000;
 /** Input budget cap for summary / meeting minutes generation. */
 const SUMMARY_MAX_INPUT_TOKENS = 48000;
 /** Gemini summaries are cheap; keep enough room for the full meeting-minutes template. */
-const SUMMARY_MAX_OUTPUT_TOKENS = 16000;
+const SUMMARY_MAX_OUTPUT_TOKENS = 10000;
 /** Default OpenRouter reasoning effort for preset debate turns (avoids marathon thinking). */
 const DEFAULT_DEBATE_REASONING_EFFORT = 'low' as const;
 
@@ -409,8 +409,18 @@ export async function POST(req: Request): Promise<Response> {
             clearInterval(modelKeepaliveTimer);
             if (await jobStore.isJobAborted(sessionId)) return;
             logger.error(`[API/relay] Model error (${model.displayName}):`, err);
-            await writeRelaySSE({ type: 'error', message: err instanceof Error ? err.message : 'Unknown error' });
-            return;
+            // Isolate per-model upstream failures (e.g. rate limit / transient provider error):
+            // notify client with a soft per-model notice (never leaking raw backend error details),
+            // skip charging credits for this model (refunded automatically in finally), and continue.
+            await writeRelaySSE({
+              type: 'model_error',
+              round,
+              modelIndex: i,
+              modelId: model.modelId,
+              providerId: model.providerId,
+              displayName: model.displayName,
+            });
+            continue;
           } finally {
             clearInterval(modelKeepaliveTimer);
           }
@@ -641,7 +651,7 @@ async function generateSummary(
     const summaryMaxTokens = summaryModel.isPreset ? SUMMARY_MAX_OUTPUT_TOKENS : undefined;
     switch (summaryModel.protocol) {
       case 'openai-compatible':
-        await streamFromOpenAI({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, reasoningEffort: 'low', onFinish });
+        await streamFromOpenAI({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, reasoningEnabled: false, onFinish });
         break;
       case 'anthropic':
         await streamFromAnthropic({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, onFinish });

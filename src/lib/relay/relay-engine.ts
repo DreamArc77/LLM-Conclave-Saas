@@ -243,6 +243,35 @@ function createEventProcessor(sessionId: string, existingIds: Set<string>, relay
         break;
       }
 
+      case 'model_error': {
+        flushImmediately();
+        useChatStore.getState().updateStreamingContent('');
+        useChatStore.getState().updateStreamingThinking('');
+        streamingBuffer = '';
+        thinkingBuffer = '';
+        const errId = `${sessionId}-${relayRunId}-r${event.round}-m${event.modelIndex}-err`;
+        const locale = useLocaleStore.getState().locale;
+        const softMsg = getMessages(locale).chat.modelBusyError;
+        const errorMsg: ChatMessage = {
+          id: errId,
+          sessionId,
+          role: 'assistant',
+          content: '',
+          modelId: event.modelId,
+          providerId: event.providerId as ProviderId,
+          displayName: event.displayName,
+          timestamp: Date.now(),
+          isError: true,
+          errorMessage: softMsg,
+        };
+        if (!existingIds.has(errId)) {
+          existingIds.add(errId);
+          useChatStore.getState().appendMessage(errorMsg);
+        }
+        await addMessage(errorMsg);
+        break;
+      }
+
       case 'summary_done': {
         summaryMode = false;
         const markdown = summaryBuffer.length > 0 ? summaryBuffer : (event.markdown ?? '');
@@ -309,13 +338,32 @@ function createEventProcessor(sessionId: string, existingIds: Set<string>, relay
         break;
       }
 
-      case 'error':
+      case 'error': {
         flushImmediately();
         relayHasEnded = true;
         localStorage.removeItem(ACTIVE_RELAY_KEY);
         console.error('[Relay] Server error event:', event.message);
+        const locale = useLocaleStore.getState().locale;
+        const softMsg = getMessages(locale).chat.modelBusyError;
+        const activeRelay = useChatStore.getState().relay;
+        const errId = `${sessionId}-${relayRunId}-err`;
+        if (!existingIds.has(errId)) {
+          existingIds.add(errId);
+          const errorMsg: ChatMessage = {
+            id: errId,
+            sessionId,
+            role: 'assistant',
+            content: '',
+            displayName: activeRelay.currentModelName || undefined,
+            timestamp: Date.now(),
+            isError: true,
+            errorMessage: softMsg,
+          };
+          useChatStore.getState().appendMessage(errorMsg);
+        }
         useChatStore.getState().errorRelay(event.message);
         break;
+      }
 
       case 'keepalive':
       case 'done':

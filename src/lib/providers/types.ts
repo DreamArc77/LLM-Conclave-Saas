@@ -41,6 +41,8 @@ export interface StreamParams {
   reasoningMaxTokens?: number;
   /** OpenRouter unified reasoning effort level (e.g. 'low', 'minimal'). */
   reasoningEffort?: ReasoningEffort;
+  /** Explicitly toggle OpenRouter reasoning (set false on utility tasks like compaction). */
+  reasoningEnabled?: boolean;
   /** Called once the stream ends, with the normalized stop reason. */
   onFinish?: (result: StreamResult) => void;
 }

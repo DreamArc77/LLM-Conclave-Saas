@@ -5,6 +5,7 @@ export type RelaySSEEvent =
   | { type: 'thinking'; text: string }
   | { type: 'content'; text: string }
   | { type: 'model_done'; round: number; modelIndex: number; modelId: string; providerId: string; displayName: string; content: string; thinking?: string; finished: boolean; truncated?: boolean }
+  | { type: 'model_error'; round: number; modelIndex: number; modelId: string; providerId: string; displayName: string }
   | { type: 'compaction_applied'; summary: string; throughTimestamp?: number; throughId?: string }
   | { type: 'summary_start' }
   | { type: 'summary_done'; markdown?: string; elapsedSec: number; filename: string; topic: string; usageStats?: RelayUsageStats }
