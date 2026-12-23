@@ -57,6 +57,7 @@ export interface PresetDefinition {
  *   - Qwen:         qwen3.8-max-prime -> qwen4-max ($1.425/$4.275, 330 -> 125 cr, floor ≈ 108)
  *   - gemini-argon: gemini-4-argon (now $4/$20) -> gemini-4-neon ($3/$15, 195 -> 295 cr, floor ≈ 291)
  *   - minimax:      minimax-m3.1-flash -> minimax-m4 ($0.80/$3.10, 28 -> 72 cr, floor ≈ 68)
+ *   - gemini:       gemini-3.8-flash ($0.825/$4.125) -> gemini-3.5-flash-lite ($0.30/$2.50, ~50% lower free-tier API cost)
  *   - Ultra tier:   added openai/gpt-6.3-astra & anthropic/claude-fable-5.2 ($8/$40, 780 cr, floor ≈ 776)
  */
 export const PRESET_DEFINITIONS: PresetDefinition[] = [
@@ -79,11 +80,11 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
   {
     id: 'gemini',
     providerId: 'custom',
-    modelId: 'google/gemini-3.8-flash',
-    displayName: 'Gemini 3.8 Flash',
+    modelId: 'google/gemini-3.5-flash-lite',
+    displayName: 'Gemini 3.5 Flash Lite',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: process.env.OPENROUTER_API_KEY || '',
-    creditsPerRound: 80, // pricing anchor: $0.825 / $4.125 per 1M
+    creditsPerRound: 80, // $0.30 / $2.50 per 1M — keeps free-tier API cost ~50% lower while preserving UX pacing
     defaultEnabled: true,
     freeTier: true,
     maxOutputTokens: 6000,

@@ -106,20 +106,28 @@ async function probeModel(
     modelId: preset.modelId,
   };
   try {
-    const res = await fetch(`${preset.baseUrl!.replace(/\/$/, '')}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${preset.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: preset.modelId,
-        messages: [{ role: 'user', content: 'Reply with OK only.' }],
-        max_tokens: PROBE_MAX_TOKENS,
-        stream: false,
-      }),
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-    });
+    const sendProbe = (disableReasoning: boolean) =>
+      fetch(`${preset.baseUrl!.replace(/\/$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${preset.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: preset.modelId,
+          messages: [{ role: 'user', content: 'Reply with OK only.' }],
+          max_tokens: PROBE_MAX_TOKENS,
+          stream: false,
+          ...(disableReasoning ? { reasoning: { enabled: false } } : {}),
+        }),
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      });
+
+    // Disable thinking ONLY on invisible daily health-check probes (never on user chats).
+    let res = await sendProbe(true);
+    if (res.status === 400) {
+      res = await sendProbe(false);
+    }
 
     if (res.ok) return { ...base, ok: true, kind: 'ok', detail: '' };
 

@@ -47,13 +47,15 @@ type OpenRouterTextPart = {
 };
 
 /**
- * Explicit `cache_control` blocks are required by OpenRouter for Anthropic Claude
- * models. Google Gemini (2.5+/3.8/4), OpenAI, DeepSeek, Grok, and Qwen all perform
- * automatic implicit prefix caching on plain string messages with zero format risk.
+ * Explicit `cache_control` blocks are required on OpenRouter for Anthropic Claude
+ * and Alibaba Qwen models to activate server-side KV prompt caching.
+ * Google Gemini (2.5+/3.x/4.x), OpenAI, DeepSeek, and Grok perform zero-surcharge
+ * automatic implicit prefix caching on plain append-only string messages.
  */
 function supportsExplicitOpenRouterCache(baseUrl: string | null | undefined, model: string): boolean {
   if (!baseUrl || !baseUrl.includes('openrouter.ai')) return false;
-  return model.toLowerCase().startsWith('anthropic/');
+  const lower = model.toLowerCase();
+  return lower.startsWith('anthropic/') || lower.startsWith('qwen/');
 }
 
 function formatMessageForOpenAI(
@@ -86,6 +88,7 @@ export async function streamFromOpenAI({
   reasoningMaxTokens,
   reasoningEffort,
   reasoningEnabled,
+  cacheUserKey,
   onFinish,
 }: StreamParams): Promise<StreamResult> {
   const client = new OpenAI({
@@ -128,6 +131,7 @@ export async function streamFromOpenAI({
       stream: true,
       ...(onUsage ? { stream_options: { include_usage: true } } : {}),
       ...(maxTokens ? { max_tokens: maxTokens } : {}),
+      ...(cacheUserKey ? { user: cacheUserKey } : {}),
       ...(reasoningParam ? { reasoning: reasoningParam } : {}),
       ...(!reasoningParam && enableReasoning && isOpenRouter && reasoningEnabled !== false
         ? { include_reasoning: true }

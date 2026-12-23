@@ -235,10 +235,17 @@ export async function POST(req: Request): Promise<Response> {
     let modelInputTokens = 0;
     let modelOutputTokens = 0;
     let modelCachedTokens = 0;
-    const onUsage = (usage: { inputTokens: number; outputTokens: number; cachedInputTokens?: number }) => {
+    let modelCacheWriteTokens = 0;
+    const onUsage = (usage: {
+      inputTokens: number;
+      outputTokens: number;
+      cachedInputTokens?: number;
+      cacheWriteTokens?: number;
+    }) => {
       modelInputTokens += usage.inputTokens;
       modelOutputTokens += usage.outputTokens;
       modelCachedTokens += usage.cachedInputTokens ?? 0;
+      modelCacheWriteTokens += usage.cacheWriteTokens ?? 0;
       totalInputTokens += usage.inputTokens;
       totalOutputTokens += usage.outputTokens;
       totalCachedInputTokens += usage.cachedInputTokens ?? 0;
@@ -333,8 +340,9 @@ export async function POST(req: Request): Promise<Response> {
           modelInputTokens = 0;
           modelOutputTokens = 0;
           modelCachedTokens = 0;
+          modelCacheWriteTokens = 0;
 
-          const systemPrompt = buildDebateSystemPrompt(locale, safeQuery, model.displayName);
+          const systemPrompt = buildDebateSystemPrompt(locale, model.displayName);
           const systemPromptTokens = estimateTokens(systemPrompt);
           // Per-model prompt budget for presets; BYOK keeps provider defaults uncapped.
           const inputBudget = presetDef
@@ -349,17 +357,21 @@ export async function POST(req: Request): Promise<Response> {
               ? (presetDef.reasoningEffort ?? DEFAULT_DEBATE_REASONING_EFFORT)
               : undefined;
 
+          const enableExplicitCache =
+            maxRounds > 1 ||
+            effectivePriorContext.length > 0 ||
+            estimateTokens(safeQuery) >= 1024;
+
           const builtPrompt = buildDebatePromptMessages({
             locale,
             query: safeQuery,
             priorContext: effectivePriorContext,
             completedRounds,
             currentRoundTurns,
+            currentModelName: model.displayName,
             inputBudget,
             systemPromptTokens,
-            // Only emit explicit cache_control breakpoints when the same model can speak
-            // again in a subsequent round, avoiding Anthropic's 1.25x write surcharge on 1-round runs.
-            enableCacheControl: maxRounds > 1,
+            enableCacheControl: enableExplicitCache,
           });
           if (builtPrompt.trimmed) {
             logger.warn(
@@ -393,7 +405,7 @@ export async function POST(req: Request): Promise<Response> {
           try {
             switch (provider.protocol) {
               case 'openai-compatible':
-                await streamFromOpenAI({ apiKey, baseUrl, model: model.modelId, system: systemPrompt, messages: messagesForModel, writeSSE, onUsage, maxTokens, reasoningMaxTokens, reasoningEffort, onFinish });
+                await streamFromOpenAI({ apiKey, baseUrl, model: model.modelId, system: systemPrompt, messages: messagesForModel, writeSSE, onUsage, maxTokens, reasoningMaxTokens, reasoningEffort, cacheUserKey: sessionId, onFinish });
                 break;
               case 'anthropic':
                 await streamFromAnthropic({ apiKey, baseUrl, model: model.modelId, system: systemPrompt, messages: messagesForModel, writeSSE, onUsage, maxTokens, onFinish });
@@ -450,7 +462,7 @@ export async function POST(req: Request): Promise<Response> {
 
           logger.info(
             `[TOKEN] session=${sessionId} round=${round + 1}/${maxRounds} model=${model.displayName}(${model.modelId})` +
-            ` in=${modelInputTokens} cached=${modelCachedTokens} out=${modelOutputTokens} total=${modelInputTokens + modelOutputTokens}` +
+            ` in=${modelInputTokens} cached=${modelCachedTokens} cacheWrite=${modelCacheWriteTokens} out=${modelOutputTokens} total=${modelInputTokens + modelOutputTokens}` +
             ` maxOut=${maxTokens} truncated=${truncated}`
           );
 
@@ -686,6 +698,6 @@ async function generateSummary(
   });
 }
 
-function buildDebateSystemPrompt(locale: Locale, originalQuery: string, modelDisplayName: string): string {
-  return getDebateSystemPrompt(locale, originalQuery, modelDisplayName);
+function buildDebateSystemPrompt(locale: Locale, modelDisplayName: string): string {
+  return getDebateSystemPrompt(locale, modelDisplayName);
 }

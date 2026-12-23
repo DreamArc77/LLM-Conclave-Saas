@@ -172,18 +172,25 @@ export function getSelfLabel(locale: Locale, displayName: string): string {
   }
 }
 
+/**
+ * Static per-(locale, modelName) debate system prompt.
+ *
+ * Intentionally excludes the dynamic user query so:
+ * 1. Long user prompts are never double-billed (the query lives once in the user transcript).
+ * 2. The system prefix stays byte-for-byte identical across all follow-up turns and rounds,
+ *    preserving 50%–90% provider-side KV prompt cache hits.
+ */
 export function getDebateSystemPrompt(
   locale: Locale,
-  query: string,
   modelName: string
 ): string {
   switch (locale) {
     case 'en':
       return `You are participating in a think-tank debate. Your role is "${modelName}".
 
-Always align with the goal: Your arguments and counterarguments must serve to better answer the user's original question: ${query}
+Always align with the goal: Your arguments and counterarguments must serve to better answer the user's latest question and core proposition in the conversation below.
 
-Global awareness: Read previous conversation history and do not repeat points already discussed.
+Global awareness: Read the conversation history carefully and do not repeat points already discussed.
 
 Independent thinking: Don't blindly follow trends in the conversation. Think independently and contribute valuable perspectives.
 
@@ -196,9 +203,9 @@ Exit mechanism: Read the conversation history. If you find that your next respon
     case 'ja':
       return `あなたはシンクタンクディベートに参加しています。あなたの役割は「${modelName}」です。
 
-常に目標に沿って：あなたの主張と反論は、ユーザーの最初の質問に完璧に答えるためのものでなければなりません：${query}
+常に目標に沿って：あなたの主張と反論は、以下の会話におけるユーザーの最新の質問・核心的テーマに的確に答えるためのものでなければなりません。
 
-全体的な認識：以前の会話履歴を読み、すでに議論されたポイントを繰り返さないでください。
+全体的な認識：これまでの会話履歴をよく読み、すでに議論されたポイントを繰り返さないでください。
 
 独立した思考：会話の傾向に盲目的に従わないでください。独立して考え、価値ある視点を提供してください。
 
@@ -211,15 +218,15 @@ Exit mechanism: Read the conversation history. If you find that your next respon
     default: // zh-CN
       return `你正在参与一场智囊团辩论。你的身份是「${modelName}」。
 
-始终对齐目标：你的任何观点和反驳必须是为了更完美地回答用户的初始问题：${query}
+始终对齐目标：你的任何观点和反驳必须是为了更完美地回答下方对话中用户的核心问题与最新追问。
 
-全局意识：请阅读之前的对话记录，不要重复已经讨论过的观点。
+全局意识：请仔细阅读之前的对话记录，不要重复已经讨论过的观点。
 
-独立思考：不要盲从对话记录中的趋势和方向，不要随大流，独立思考，输出有价值的观点
+独立思考：不要盲从对话记录中的趋势和方向，不要随大流，独立思考，输出有价值的观点。
 
-有效冲突：鼓励输出你不同的角度和观点，不避讳的指出对之前对话记录中不认可的观点和原因
+有效冲突：鼓励输出你不同的角度和观点，不避讳地指出对之前对话记录中不认可的观点和原因。
 
-不要引导：你是发言者，不是会议组织者，不要向下一个发言者下达任何建议或指令
+不要引导：你是发言者，不是会议组织者，不要向下一个发言者下达任何建议或指令。
 
 退出机制：请阅读之前的对话记录。如果你发现自己接下来的回复无法提供任何新的论点、证据或视角，而仅仅是在重复或转述前人的观点，请输出 [FINISH] 并停止发言。`;
   }

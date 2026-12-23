@@ -43,6 +43,8 @@ export interface StreamParams {
   reasoningEffort?: ReasoningEffort;
   /** Explicitly toggle OpenRouter reasoning (set false on utility tasks like compaction). */
   reasoningEnabled?: boolean;
+  /** Stable session/user key passed to OpenRouter `user` field for sticky prompt-cache routing. */
+  cacheUserKey?: string;
   /** Called once the stream ends, with the normalized stop reason. */
   onFinish?: (result: StreamResult) => void;
 }
