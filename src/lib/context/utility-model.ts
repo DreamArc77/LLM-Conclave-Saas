@@ -26,12 +26,12 @@ export interface ResolvedUtilityModel {
 }
 
 // Lowercase preset IDs matching PRESET_DEFINITIONS exactly.
-// Compaction and vote-prepare are input-heavy (~8:1) so DeepSeek V4.1 Flash ($0.05/$0.48)
-// is cheapest, followed by GPT-6 Luna ($0.10/$0.50); long-form reports prefer Gemini Flash.
+// Compaction and vote-prepare are input-heavy (~8:1) so DeepSeek V4.1 Flash 1214 ($0.019/$0.13)
+// is cheapest, followed by GPT-6 Luna Pro ($0.10/$0.50); long-form reports prefer Claude Haiku 5.5 ($0.10/$0.50).
 const PREFERRED_PRESET_IDS: Record<UtilityPurpose, string[]> = {
-  compact: ['deepseek', 'gpt-luna', 'minimax', 'gemini'],
-  'vote-prepare': ['deepseek', 'gpt-luna', 'gemini', 'minimax'],
-  report: ['gemini', 'deepseek', 'gpt-luna', 'minimax'],
+  compact: ['deepseek', 'gpt-luna', 'claude-haiku', 'minimax'],
+  'vote-prepare': ['deepseek', 'gpt-luna', 'claude-haiku', 'minimax'],
+  report: ['claude-haiku', 'gpt-luna', 'deepseek', 'minimax'],
 };
 
 /**

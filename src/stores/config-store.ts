@@ -143,7 +143,25 @@ function createConfigStore() {
                 order: updated.length + i,
               }));
 
-            const merged = [...updated, ...toAdd];
+            // Keep newly introduced default-enabled presets grouped at the top alongside
+            // existing default presets instead of burying them at the bottom of the drawer.
+            const newDefaults = toAdd.filter((m) => m.defaultEnabled);
+            const newOthers = toAdd.filter((m) => !m.defaultEnabled);
+            let merged: ModelConfig[];
+            if (newDefaults.length > 0 && state.presetOrderMigrated) {
+              const rank = new Map(serverPresets.map((p, i) => [p.id, i] as const));
+              const existingDefaults = updated.filter((m) => m.isPreset && m.defaultEnabled);
+              const existingRest = updated.filter((m) => !(m.isPreset && m.defaultEnabled));
+              const orderedDefaults = [...existingDefaults, ...newDefaults].sort(
+                (a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+              );
+              merged = [...orderedDefaults, ...existingRest, ...newOthers].map((m, i) => ({
+                ...m,
+                order: i,
+              }));
+            } else {
+              merged = [...updated, ...toAdd];
+            }
 
             // One-time layout migration: the default trio belongs at the top of
             // the list, in the operator-defined preset order. Free-tier access is
@@ -194,7 +212,7 @@ function useConfigStoreHook<T>(selector: (state: ConfigState) => T): T {
 // Exported hook also exposes .getState() / .setState() for imperative access.
 export const useConfigStore = Object.assign(useConfigStoreHook, {
   getState: () => getStore().getState(),
-  setState: (partial: ConfigState | Partial<ConfigState> | ((state: ConfigState) => ConfigState | Partial<ConfigState>), replace?: boolean | undefined) => {
-    getStore().setState(partial as any, replace as any);
+  setState: (...args: Parameters<ReturnType<typeof createConfigStore>['setState']>) => {
+    getStore().setState(...args);
   },
 });

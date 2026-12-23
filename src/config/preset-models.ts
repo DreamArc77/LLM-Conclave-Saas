@@ -14,9 +14,8 @@ export interface PresetDefinition {
   defaultEnabled?: boolean;
   /**
    * Whether the model is usable with welcome/free credits. The free-tier set is
-   * the default trio (DeepSeek + Gemini + GPT-6 Luna) plus MiniMax M4;
-   * every other preset requires a credit purchase. Locked models are also
-   * rejected server-side.
+   * the default trio (DeepSeek V4.1 Flash + Claude Haiku 5.5 + GPT-6 Luna Pro)
+   * plus MiniMax M4; every other preset requires a subscription pass.
    */
   freeTier?: boolean;
   /** Hard completion-token cap per debate turn (provider length cap). */
@@ -57,18 +56,19 @@ export interface PresetDefinition {
  *   - Qwen:         qwen3.8-max-prime -> qwen4-max ($1.425/$4.275, 330 -> 125 cr, floor ≈ 108)
  *   - gemini-argon: gemini-4-argon (now $4/$20) -> gemini-4-neon ($3/$15, 195 -> 295 cr, floor ≈ 291)
  *   - minimax:      minimax-m3.1-flash -> minimax-m4 ($0.80/$3.10, 28 -> 72 cr, floor ≈ 68)
- *   - gemini:       gemini-3.8-flash ($0.825/$4.125) -> gemini-3.5-flash-lite ($0.30/$2.50, ~50% lower free-tier API cost)
+ *   - free trio:    deepseek-v4.1-flash-1214 ($0.019/$0.13), claude-haiku-5.5 ($0.10/$0.50),
+ *                   gpt-6-luna-pro ($0.10/$0.50) — 45 cr each (135 cr/round total, ~79% lower API cost)
  *   - Ultra tier:   added openai/gpt-6.3-astra & anthropic/claude-fable-5.2 ($8/$40, 780 cr, floor ≈ 776)
  */
 export const PRESET_DEFINITIONS: PresetDefinition[] = [
   {
     id: 'deepseek',
     providerId: 'custom',
-    modelId: 'deepseek/deepseek-v4.1-flash',
+    modelId: 'deepseek/deepseek-v4.1-flash-1214',
     displayName: 'DeepSeek V4.1 Flash',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: process.env.OPENROUTER_API_KEY || '',
-    creditsPerRound: 45, // $0.05 / $0.48 per 1M — floor ≈ 8
+    creditsPerRound: 45, // $0.019 / $0.13 per 1M (2026-12-14 release)
     defaultEnabled: true,
     freeTier: true,
     maxOutputTokens: 6000,
@@ -78,28 +78,28 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     agentMeta: { strengths: ['logical', 'concise', 'fast'], tier: 'lite' },
   },
   {
-    id: 'gemini',
+    id: 'claude-haiku',
     providerId: 'custom',
-    modelId: 'google/gemini-3.5-flash-lite',
-    displayName: 'Gemini 3.5 Flash Lite',
+    modelId: 'anthropic/claude-haiku-5.5',
+    displayName: 'Claude Haiku 5.5',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: process.env.OPENROUTER_API_KEY || '',
-    creditsPerRound: 80, // $0.30 / $2.50 per 1M — keeps free-tier API cost ~50% lower while preserving UX pacing
+    creditsPerRound: 45, // $0.10 / $0.50 per 1M (2026-10 release, 1M ctx)
     defaultEnabled: true,
     freeTier: true,
     maxOutputTokens: 6000,
     maxInputTokens: 40000,
     badge: 'Balance',
-    agentMeta: { strengths: ['analytical', 'creative', 'balanced'], tier: 'standard' },
+    agentMeta: { strengths: ['analytical', 'writing', 'balanced'], tier: 'standard' },
   },
   {
     id: 'gpt-luna',
     providerId: 'custom',
-    modelId: 'openai/gpt-6-luna',
-    displayName: 'GPT-6 Luna',
+    modelId: 'openai/gpt-6-luna-pro',
+    displayName: 'GPT-6 Luna Pro',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: process.env.OPENROUTER_API_KEY || '',
-    creditsPerRound: 10, // $0.10 / $0.50 per 1M — floor ≈ 10
+    creditsPerRound: 45, // $0.10 / $0.50 per 1M (same price as gpt-6-luna)
     defaultEnabled: true,
     freeTier: true,
     maxOutputTokens: 6000,
