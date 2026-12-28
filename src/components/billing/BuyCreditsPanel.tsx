@@ -27,6 +27,8 @@ import { FALLBACK_FX_RATES, type FxRates } from '@/lib/fx';
 
 interface Props {
   currentPlanId?: PlanId;
+  /** Optional upgrade target tier to emphasize (e.g. 'pro' for Lite users, 'max' for Pro users). */
+  recommendedTier?: PaidPlanTier;
   fxRates?: FxRates;
 }
 
@@ -98,6 +100,7 @@ function formatUsd(val: number): string {
 
 export function BuyCreditsPanel({
   currentPlanId = 'free',
+  recommendedTier,
   fxRates = FALLBACK_FX_RATES,
 }: Props) {
   const t = useT();
@@ -235,8 +238,11 @@ export function BuyCreditsPanel({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
         {plans.map((plan) => {
           const meta = TIER_META[plan.tier];
-          const isPro = Boolean(plan.popular);
           const isCurrent = currentPlanId === plan.id;
+          const isRecommendedUpgrade = Boolean(
+            recommendedTier && plan.tier === recommendedTier && !isCurrent
+          );
+          const isHighlighted = isRecommendedUpgrade || (!recommendedTier && Boolean(plan.popular));
           const isYearly = plan.interval === 'yearly';
           const monthlyBase = MONTHLY_PRICE_BY_TIER[plan.tier];
 
@@ -244,15 +250,17 @@ export function BuyCreditsPanel({
             <div
               key={plan.id}
               className={`relative rounded-2xl p-5 flex flex-col transition-all ${
-                isPro
+                isHighlighted
                   ? 'border-2 border-blue-500 dark:border-blue-400 bg-gradient-to-b from-blue-50/70 via-white to-white dark:from-blue-950/40 dark:via-gray-900 dark:to-gray-900 shadow-lg shadow-blue-500/10'
                   : 'border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-gray-300 dark:hover:border-gray-700'
               }`}
             >
-              {isPro && (
+              {isHighlighted && (
                 <span className="absolute -top-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 text-[11px] font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-3 py-0.5 rounded-full shadow-sm whitespace-nowrap">
                   <Sparkles className="w-3 h-3" />
-                  {t('billing.popular')}
+                  {isRecommendedUpgrade
+                    ? t('billing.recommendedUpgradeBadge')
+                    : t('billing.popular')}
                 </span>
               )}
 
@@ -316,7 +324,7 @@ export function BuyCreditsPanel({
               <div className="mt-4">
                 <div
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
-                    isPro
+                    plan.tier === 'pro'
                       ? 'bg-blue-100/80 dark:bg-blue-900/40 text-blue-800 dark:text-blue-200'
                       : plan.tier === 'max'
                         ? 'bg-violet-100/80 dark:bg-violet-900/40 text-violet-800 dark:text-violet-200'
@@ -341,7 +349,7 @@ export function BuyCreditsPanel({
                   >
                     <Check
                       className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
-                        isPro
+                        plan.tier === 'pro'
                           ? 'text-blue-600 dark:text-blue-400'
                           : plan.tier === 'max'
                             ? 'text-violet-600 dark:text-violet-400'
@@ -360,13 +368,17 @@ export function BuyCreditsPanel({
                   onClick={() => handleSubscribe(plan)}
                   disabled={loading !== null}
                   className={`w-full py-2.5 px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all disabled:opacity-50 ${
-                    isPro
+                    isHighlighted
                       ? 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-sm'
                       : 'bg-gray-900 hover:bg-gray-800 dark:bg-gray-100 dark:hover:bg-white text-white dark:text-gray-900'
                   }`}
                 >
                   {loading === plan.id && <Loader2 className="w-4 h-4 animate-spin" />}
-                  {isCurrent ? t('billing.ctaRenew') : t(meta.ctaKey)}
+                  {isCurrent
+                    ? t('billing.ctaRenew')
+                    : isRecommendedUpgrade
+                      ? interpolate(t('billing.ctaUpgradeTo'), { tier: t(meta.nameKey) })
+                      : t(meta.ctaKey)}
                 </button>
               </div>
             </div>

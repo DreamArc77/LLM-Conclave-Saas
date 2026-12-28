@@ -177,10 +177,10 @@ export function isYearlyPlan(planId: string | null | undefined): boolean {
 
 /**
  * New user free welcome quota (internal credits).
- * Default trio costs 45 + 80 + 10 = 135 credits per round, so 600 covers one
- * full 4-round debate plus report while keeping free-tier API burn bounded.
+ * Default trio costs 45 × 3 = 135 credits per round, so 450 covers 3 full
+ * rounds of multi-model debate while moving high-intent users to upgrade cleanly.
  */
-export const WELCOME_CREDITS = 600;
+export const WELCOME_CREDITS = 450;
 
 /**
  * Active uncompacted context token threshold after which post-relay background

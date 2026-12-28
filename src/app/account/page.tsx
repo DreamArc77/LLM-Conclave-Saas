@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { createServerClient, createAdminClient } from '@/lib/supabase/server';
 import { syncUserPlanState, type UserPlanState } from '@/lib/credits/plan';
+import type { PaidPlanTier } from '@/config/credit-packages';
 import { getLiveFxRates } from '@/lib/fx';
 import { BuyCreditsPanel } from '@/components/billing/BuyCreditsPanel';
 import { TransactionHistory } from '@/components/billing/TransactionHistory';
@@ -76,8 +77,8 @@ function buildDevPreviewState(mode: string | undefined): UserPlanState {
       };
     default:
       return {
-        balance: 408,
-        quotaTotal: 600,
+        balance: 306,
+        quotaTotal: 450,
         usagePercent: 68,
         planId: 'free',
         planTier: 'free',
@@ -102,12 +103,14 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
   const isCapacitor = cookieStore.get('capacitor')?.value != null;
   const fxRates = await getLiveFxRates();
 
+  const sp = (await searchParams) ?? {};
+  const rawUpgrade = Array.isArray(sp.upgrade) ? sp.upgrade[0] : sp.upgrade;
+
   let email = 'preview@llmconclave.com';
   let planState: UserPlanState;
   let previewMode = 'free';
 
   if (isDevPreview) {
-    const sp = (await searchParams) ?? {};
     const rawPreview = Array.isArray(sp.preview) ? sp.preview[0] : sp.preview;
     previewMode = rawPreview || 'free';
     planState = buildDevPreviewState(previewMode);
@@ -123,6 +126,18 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
     const admin = createAdminClient();
     planState = await syncUserPlanState(user.id, admin);
   }
+
+  const explicitUpgradeTier: PaidPlanTier | undefined =
+    rawUpgrade === 'lite' || rawUpgrade === 'pro' || rawUpgrade === 'max'
+      ? rawUpgrade
+      : undefined;
+  const recommendedTier: PaidPlanTier | undefined =
+    explicitUpgradeTier ??
+    (planState.planTier === 'lite'
+      ? 'pro'
+      : planState.planTier === 'pro'
+        ? 'max'
+        : undefined);
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-950 px-4 py-8">
@@ -192,7 +207,11 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
           id="plans"
           className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 sm:p-7 shadow-sm"
         >
-          <BuyCreditsPanel currentPlanId={planState.planId} fxRates={fxRates} />
+          <BuyCreditsPanel
+            currentPlanId={planState.planId}
+            recommendedTier={recommendedTier}
+            fxRates={fxRates}
+          />
         </div>
 
         {/* Agent API Key — hidden on Capacitor and dev preview without Supabase */}

@@ -3,7 +3,7 @@ import { PRESET_DEFINITIONS } from '@/config/preset-models';
 import { createAdminClient } from '@/lib/supabase/server';
 import { syncUserPlanState } from '@/lib/credits/plan';
 
-/** Preset ids a user may run on the Free tier (default trio + MiniMax). */
+/** Preset ids a user may run on the Free tier (default trio only). */
 export const FREE_TIER_PRESET_IDS = new Set(
   PRESET_DEFINITIONS.filter((p) => p.freeTier).map((p) => p.id)
 );

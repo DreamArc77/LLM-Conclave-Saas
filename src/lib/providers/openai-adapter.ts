@@ -44,34 +44,64 @@ type OpenRouterTextPart = {
   type: 'text';
   text: string;
   cache_control?: { type: 'ephemeral' };
+  prompt_cache_breakpoint?: { mode: 'explicit' };
 };
 
+type OpenRouterPromptCacheOptions = {
+  mode: 'explicit' | 'implicit';
+  ttl?: '30m' | '12h';
+};
+
+type ExplicitCacheStyle = 'anthropic' | 'openai' | null;
+
 /**
- * Explicit `cache_control` blocks are required on OpenRouter for Anthropic Claude
- * and Alibaba Qwen models to activate server-side KV prompt caching.
- * Google Gemini (2.5+/3.x/4.x), OpenAI, DeepSeek, and Grok perform zero-surcharge
- * automatic implicit prefix caching on plain append-only string messages.
+ * OpenAI GPT-5.6+ and GPT-6+ bill 1.25x on automatic cache writes even for one-off
+ * prompts. Passing `prompt_cache_options: { mode: 'explicit' }` restricts cache
+ * writes strictly to blocks marked with `prompt_cache_breakpoint`, eliminating
+ * wasted 1.25x writes on 1-round turns, final-round deltas, and utility calls
+ * while achieving 90%–95% read hits on aligned multi-round/multi-turn prefixes.
  */
-function supportsExplicitOpenRouterCache(baseUrl: string | null | undefined, model: string): boolean {
-  if (!baseUrl || !baseUrl.includes('openrouter.ai')) return false;
+function isOpenAiPaidCacheWriteModel(model: string): boolean {
+  return /^openai\/gpt-(?:5\.[6-9]|[6-9])/.test(model.toLowerCase());
+}
+
+/**
+ * Determine which explicit block-level prompt-caching syntax to emit on OpenRouter:
+ * - `'anthropic'`: Anthropic Claude & Alibaba Qwen (`cache_control: { type: 'ephemeral' }`)
+ * - `'openai'`: OpenAI GPT-5.6+ / GPT-6+ (`prompt_cache_options: { mode: 'explicit' }` +
+ *   `prompt_cache_breakpoint: { mode: 'explicit' }`)
+ * - `null`: Implicit zero-write-fee providers (Google Gemini, DeepSeek, Grok, Kimi, MiniMax)
+ *   which cache plain append-only prompts automatically when sticky-routed via `session_id`.
+ */
+function getOpenRouterExplicitCacheStyle(
+  baseUrl: string | null | undefined,
+  model: string
+): ExplicitCacheStyle {
+  if (!baseUrl || !baseUrl.includes('openrouter.ai')) return null;
   const lower = model.toLowerCase();
-  return lower.startsWith('anthropic/') || lower.startsWith('qwen/');
+  if (lower.startsWith('anthropic/') || lower.startsWith('qwen/')) return 'anthropic';
+  if (isOpenAiPaidCacheWriteModel(lower)) return 'openai';
+  return null;
 }
 
 function formatMessageForOpenAI(
   m: ChatMessageItem,
-  useExplicitCacheBlocks: boolean
+  cacheStyle: ExplicitCacheStyle
 ): OpenAI.Chat.Completions.ChatCompletionMessageParam {
-  if (useExplicitCacheBlocks && m.parts && m.parts.length > 0 && m.role === 'user') {
-    const contentParts: OpenRouterTextPart[] = m.parts.map((p) => ({
-      type: 'text',
-      text: p.text,
-      ...(p.cacheControl ? { cache_control: { type: 'ephemeral' as const } } : {}),
-    }));
-    return {
-      role: 'user',
-      content: contentParts as unknown as OpenAI.Chat.Completions.ChatCompletionContentPart[],
-    };
+  if (cacheStyle && m.parts && m.parts.length > 0 && m.role === 'user') {
+    const hasAnyBreakpoint = m.parts.some((p) => p.cacheControl);
+    if (hasAnyBreakpoint) {
+      const contentParts: OpenRouterTextPart[] = m.parts.map((p) => {
+        if (!p.cacheControl) return { type: 'text', text: p.text };
+        return cacheStyle === 'openai'
+          ? { type: 'text', text: p.text, prompt_cache_breakpoint: { mode: 'explicit' as const } }
+          : { type: 'text', text: p.text, cache_control: { type: 'ephemeral' as const } };
+      });
+      return {
+        role: 'user',
+        content: contentParts as unknown as OpenAI.Chat.Completions.ChatCompletionContentPart[],
+      };
+    }
   }
   return { role: m.role, content: m.content };
 }
@@ -97,16 +127,22 @@ export async function streamFromOpenAI({
   });
 
   const isOpenRouter = Boolean(baseUrl && baseUrl.includes('openrouter.ai'));
+  const explicitCacheStyle = getOpenRouterExplicitCacheStyle(baseUrl, model);
+  const safeSessionId = cacheUserKey ? cacheUserKey.slice(0, 256) : undefined;
 
   const buildParams = (
-    enableCacheBlocks: boolean,
+    enableCacheControls: boolean,
     enableReasoning: boolean
   ): OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming & {
     reasoning?: OpenRouterReasoning;
     include_reasoning?: boolean;
+    session_id?: string;
+    prompt_cache_key?: string;
+    prompt_cache_options?: OpenRouterPromptCacheOptions;
   } => {
+    const activeCacheStyle: ExplicitCacheStyle = enableCacheControls ? explicitCacheStyle : null;
     const formattedMessages = messages.map((m) =>
-      formatMessageForOpenAI(m, enableCacheBlocks)
+      formatMessageForOpenAI(m, activeCacheStyle)
     );
     const fullMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = system
       ? [{ role: 'system' as const, content: system }, ...formattedMessages]
@@ -131,7 +167,21 @@ export async function streamFromOpenAI({
       stream: true,
       ...(onUsage ? { stream_options: { include_usage: true } } : {}),
       ...(maxTokens ? { max_tokens: maxTokens } : {}),
-      ...(cacheUserKey ? { user: cacheUserKey } : {}),
+      ...(safeSessionId ? { user: safeSessionId } : {}),
+      // OpenRouter sticky provider routing activates immediately from Request #1 when
+      // `session_id` is provided (instead of hashing a mutating first user message),
+      // preventing provider hops on multi-provider models (Astra, Gemini, Claude, etc.).
+      ...(enableCacheControls && isOpenRouter && safeSessionId
+        ? { session_id: safeSessionId }
+        : {}),
+      // Direct OpenAI endpoints (non-OpenRouter BYOK) use `prompt_cache_key` directly.
+      ...(enableCacheControls && !isOpenRouter && safeSessionId && model.toLowerCase().includes('gpt')
+        ? { prompt_cache_key: safeSessionId.slice(0, 64) }
+        : {}),
+      // Disable OpenAI GPT-5.6+/6+ automatic 1.25x cache writes unless explicitly marked.
+      ...(activeCacheStyle === 'openai'
+        ? { prompt_cache_options: { mode: 'explicit' as const } }
+        : {}),
       ...(reasoningParam ? { reasoning: reasoningParam } : {}),
       ...(!reasoningParam && enableReasoning && isOpenRouter && reasoningEnabled !== false
         ? { include_reasoning: true }
@@ -139,9 +189,11 @@ export async function streamFromOpenAI({
     };
   };
 
-  const useExplicitCacheBlocks =
-    supportsExplicitOpenRouterCache(baseUrl, model) &&
-    messages.some((m) => !!(m.parts && m.parts.length > 0 && m.role === 'user'));
+  const hasExplicitCacheControls = Boolean(
+    (isOpenRouter && safeSessionId) ||
+    explicitCacheStyle === 'openai' ||
+    (explicitCacheStyle && messages.some((m) => !!(m.parts && m.parts.some((p) => p.cacheControl) && m.role === 'user')))
+  );
 
   const shouldSendReasoning = Boolean(
     isOpenRouter || reasoningMaxTokens || reasoningEffort || reasoningEnabled !== undefined
@@ -149,12 +201,12 @@ export async function streamFromOpenAI({
 
   let stream: AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>;
   try {
-    stream = await client.chat.completions.create(buildParams(useExplicitCacheBlocks, shouldSendReasoning));
+    stream = await client.chat.completions.create(buildParams(hasExplicitCacheControls, shouldSendReasoning));
   } catch (err) {
-    // Safety fallback: if an upstream provider rejects cache_control or reasoning params with 400,
+    // Safety fallback: if an upstream provider rejects cache or reasoning params with 400,
     // retry seamlessly with plain-string messages so user debates never fail.
     const status = (err as { status?: number })?.status;
-    if ((useExplicitCacheBlocks || shouldSendReasoning) && status === 400) {
+    if ((hasExplicitCacheControls || shouldSendReasoning) && status === 400) {
       stream = await client.chat.completions.create(buildParams(false, false));
     } else {
       throw err;

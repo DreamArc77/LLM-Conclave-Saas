@@ -177,7 +177,13 @@ export async function POST(req: Request): Promise<Response> {
 
       if (currentBalance < Math.max(1, totalExpectedCost)) {
         await jobStore.releaseUserLock(requestUserId, sessionId);
-        return new Response(JSON.stringify({ error: 'CREDITS_INSUFFICIENT', required: totalExpectedCost, balance: currentBalance }), {
+        return new Response(JSON.stringify({
+          error: 'CREDITS_INSUFFICIENT',
+          required: totalExpectedCost,
+          balance: currentBalance,
+          planTier: planState.planTier,
+          usagePercent: planState.usagePercent,
+        }), {
           status: 402,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -192,7 +198,13 @@ export async function POST(req: Request): Promise<Response> {
       });
       if (!preDeductResult.ok) {
         await jobStore.releaseUserLock(requestUserId, sessionId);
-        return new Response(JSON.stringify({ error: 'CREDITS_INSUFFICIENT', required: totalExpectedCost, balance: preDeductResult.remaining }), {
+        return new Response(JSON.stringify({
+          error: 'CREDITS_INSUFFICIENT',
+          required: totalExpectedCost,
+          balance: preDeductResult.remaining,
+          planTier: planState.planTier,
+          usagePercent: planState.usagePercent,
+        }), {
           status: 402,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -357,10 +369,13 @@ export async function POST(req: Request): Promise<Response> {
               ? (presetDef.reasoningEffort ?? DEFAULT_DEBATE_REASONING_EFFORT)
               : undefined;
 
-          const enableExplicitCache =
-            maxRounds > 1 ||
-            effectivePriorContext.length > 0 ||
-            estimateTokens(safeQuery) >= 1024;
+          // Only emit explicit cache breakpoints when there is a subsequent round or
+          // existing multi-turn conversation. On the final round of a first-turn debate,
+          // keep Breakpoint #1 (90%-95% cache read hit) while omitting the trailing write
+          // breakpoint so paid-write models (Claude / GPT-6 / Qwen) skip 1.25x surcharges.
+          const hasMultiTurnHistory = effectivePriorContext.length > 0;
+          const enableExplicitCache = maxRounds > 1 || hasMultiTurnHistory;
+          const warmTrailingCache = round < maxRounds - 1 || hasMultiTurnHistory;
 
           const builtPrompt = buildDebatePromptMessages({
             locale,
@@ -372,6 +387,7 @@ export async function POST(req: Request): Promise<Response> {
             inputBudget,
             systemPromptTokens,
             enableCacheControl: enableExplicitCache,
+            warmTrailingCache,
           });
           if (builtPrompt.trimmed) {
             logger.warn(

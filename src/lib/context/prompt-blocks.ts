@@ -28,10 +28,17 @@ export interface BuildDebateMessagesParams {
   /** Estimated token count of the static system prompt. */
   systemPromptTokens?: number;
   /**
-   * Enable explicit `cacheControl` breakpoints for providers that require them
-   * (Anthropic Claude, Qwen on OpenRouter).
+   * Enable explicit `cacheControl` breakpoints for providers that require or
+   * benefit from them (Anthropic Claude, Alibaba Qwen, OpenAI GPT-5.6+/6+).
    */
   enableCacheControl: boolean;
+  /**
+   * Whether to place a trailing cache breakpoint at the end of this prompt to
+   * warm the cache for a subsequent round or follow-up turn. Set false on the
+   * final round of a first-turn debate to avoid paying 1.25x cache-write
+   * surcharges on unread tail tokens while still hitting Breakpoint #1.
+   */
+  warmTrailingCache?: boolean;
 }
 
 export interface BuildDebateMessagesResult {
@@ -112,6 +119,7 @@ export function buildDebatePromptMessages(
     inputBudget,
     systemPromptTokens = 0,
     enableCacheControl,
+    warmTrailingCache = true,
   } = params;
 
   const allEntries: ContextMessage[] = [
@@ -133,7 +141,9 @@ export function buildDebatePromptMessages(
     const trimmedText = formatCanonicalTranscript(locale, trimmed.messages);
     const trimmedTokens = estimateTokens(trimmedText) + 12;
     const markTrimmed =
-      enableCacheControl && trimmedTokens + systemPromptTokens >= MIN_CACHEABLE_PREFIX_TOKENS;
+      enableCacheControl &&
+      warmTrailingCache &&
+      trimmedTokens + systemPromptTokens >= MIN_CACHEABLE_PREFIX_TOKENS;
 
     return {
       messages: [
@@ -157,19 +167,23 @@ export function buildDebatePromptMessages(
     if (splitIdx > 0) {
       const prevPrefixText = formatCanonicalTranscript(locale, allEntries.slice(0, splitIdx));
       const deltaText = `\n\n${formatCanonicalTranscript(locale, allEntries.slice(splitIdx))}`;
-      const prevPrefixTokens = estimateTokens(prevPrefixText) + systemPromptTokens;
+      const prevPrefixTokens = estimateTokens(prevPrefixText) + 12 + systemPromptTokens;
+      const markPrev = prevPrefixTokens >= MIN_CACHEABLE_PREFIX_TOKENS;
+      const markDelta = warmTrailingCache;
 
-      parts = [
-        {
-          text: prevPrefixText,
-          ...(prevPrefixTokens >= MIN_CACHEABLE_PREFIX_TOKENS ? { cacheControl: true } : {}),
-        },
-        {
-          text: deltaText,
-          cacheControl: true,
-        },
-      ];
-    } else {
+      if (markPrev || markDelta) {
+        parts = [
+          {
+            text: prevPrefixText,
+            ...(markPrev ? { cacheControl: true } : {}),
+          },
+          {
+            text: deltaText,
+            ...(markDelta ? { cacheControl: true } : {}),
+          },
+        ];
+      }
+    } else if (warmTrailingCache) {
       parts = [{ text: fullText, cacheControl: true }];
     }
   }

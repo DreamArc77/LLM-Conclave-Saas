@@ -528,11 +528,20 @@ export async function executeRelay(
 
     if (!response.ok) {
       if (response.status === 402) {
-        // Credits insufficient — show modal with required vs current balance
+        // Credits insufficient — show tier-aware upgrade modal
         const body = await response.json().catch(() => ({}));
         localStorage.removeItem(ACTIVE_RELAY_KEY);
         useChatStore.getState().errorRelay('CREDITS_INSUFFICIENT');
-        useUIStore.getState().openCreditsModal(body.required ?? 0, body.balance ?? 0);
+        useUIStore.getState().openCreditsModal(
+          body.required ?? 0,
+          body.balance ?? 0,
+          'insufficient',
+          undefined,
+          {
+            planTier: body.planTier,
+            usagePercent: typeof body.usagePercent === 'number' ? body.usagePercent : undefined,
+          }
+        );
         return currentSessionId;
       }
 

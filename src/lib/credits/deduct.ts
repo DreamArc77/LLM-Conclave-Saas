@@ -302,16 +302,40 @@ export async function addWelcomeCredits(params: {
   amount: number;
 }): Promise<void> {
   const { userId, supabase, amount } = params;
+  const nowIso = new Date().toISOString();
 
   // Insert-only: `ignoreDuplicates` makes the grant idempotent without ever
   // overwriting a balance that was concurrently seeded or purchased.
-  const { data: inserted, error: upsertErr } = await supabase
+  let { data: inserted, error: upsertErr } = await supabase
     .from('credits')
     .upsert(
-      { user_id: userId, balance: amount, updated_at: new Date().toISOString() },
+      {
+        user_id: userId,
+        balance: amount,
+        quota_total: amount,
+        cycle_credits: amount,
+        updated_at: nowIso,
+      },
       { onConflict: 'user_id', ignoreDuplicates: true }
     )
     .select('user_id');
+
+  if (
+    upsertErr &&
+    (upsertErr.code === '42703' ||
+      upsertErr.code === 'PGRST204' ||
+      /column .* does not exist/i.test(upsertErr.message ?? ''))
+  ) {
+    const fallback = await supabase
+      .from('credits')
+      .upsert(
+        { user_id: userId, balance: amount, updated_at: nowIso },
+        { onConflict: 'user_id', ignoreDuplicates: true }
+      )
+      .select('user_id');
+    inserted = fallback.data;
+    upsertErr = fallback.error;
+  }
 
   if (upsertErr) {
     console.error('[credits] addWelcomeCredits upsert failed:', upsertErr);

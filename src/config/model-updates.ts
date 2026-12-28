@@ -58,7 +58,7 @@ export const MODEL_UPDATE_UPGRADES: ModelUpdateCompactItem[] = [
   {
     modelId: 'minimax/minimax-m4',
     displayName: 'MiniMax M4',
-    badge: 'Free',
+    badge: 'Flagship',
   },
 ];
 

@@ -14,8 +14,8 @@ export interface PresetDefinition {
   defaultEnabled?: boolean;
   /**
    * Whether the model is usable with welcome/free credits. The free-tier set is
-   * the default trio (DeepSeek V4.1 Flash + Claude Haiku 5.5 + GPT-6 Luna Pro)
-   * plus MiniMax M4; every other preset requires a subscription pass.
+   * strictly the default trio (DeepSeek V4.1 Flash + Claude Haiku 5.5 + GPT-6 Luna Pro);
+   * every Flagship and Ultra preset requires a subscription pass.
    */
   freeTier?: boolean;
   /** Hard completion-token cap per debate turn (provider length cap). */
@@ -158,7 +158,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     apiKey: process.env.OPENROUTER_API_KEY || '',
     creditsPerRound: 780, // $8 / $40 per 1M — floor ≈ 776
     defaultEnabled: false,
-    maxOutputTokens: 8000,
+    maxOutputTokens: 6000,
     maxInputTokens: 40000,
     badge: 'Ultra',
     agentMeta: { strengths: ['frontier-reasoning', 'coding', 'architecture'], tier: 'pro' },
@@ -172,7 +172,7 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     apiKey: process.env.OPENROUTER_API_KEY || '',
     creditsPerRound: 780, // $8 / $40 per 1M — floor ≈ 776
     defaultEnabled: false,
-    maxOutputTokens: 8000,
+    maxOutputTokens: 6000,
     maxInputTokens: 40000,
     badge: 'Ultra',
     agentMeta: { strengths: ['frontier-reasoning', 'deep-analysis', 'coding'], tier: 'pro' },
@@ -200,9 +200,9 @@ export const PRESET_DEFINITIONS: PresetDefinition[] = [
     apiKey: process.env.OPENROUTER_API_KEY || '',
     creditsPerRound: 72, // $0.80 / $3.10 per 1M — floor ≈ 68
     defaultEnabled: false,
-    freeTier: true,
     maxOutputTokens: 6000,
     maxInputTokens: 40000,
+    reasoningMaxTokens: 1024,
     badge: 'Flagship',
     agentMeta: { strengths: ['multi-agent', 'coding', 'chinese'], tier: 'pro' },
   },

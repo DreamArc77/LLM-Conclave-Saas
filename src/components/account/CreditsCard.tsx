@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpRight,
   Calendar,
   Crown,
   ExternalLink,
@@ -109,6 +110,12 @@ export function CreditsCard({
         : meta.barClass;
 
   const isPastDue = subscriptionStatus === 'past_due';
+  const nextUpgradeTier: 'pro' | 'max' | null =
+    planTier === 'lite' ? 'pro' : planTier === 'pro' ? 'max' : null;
+  const showLowUsageUpgrade = Boolean(nextUpgradeTier && usagePercent <= 15);
+  const nextUpgradeLabel = nextUpgradeTier
+    ? t(TIER_META[nextUpgradeTier].labelKey)
+    : '';
 
   return (
     <div className="space-y-4">
@@ -167,6 +174,31 @@ export function CreditsCard({
           style={{ width: `${usagePercent}%` }}
         />
       </div>
+
+      {/* Hot-upgrade callout for paid Lite / Pro users running low */}
+      {showLowUsageUpgrade && nextUpgradeTier && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200/80 dark:border-blue-800/60 bg-gradient-to-r from-blue-50/90 via-indigo-50/50 to-white dark:from-blue-950/40 dark:via-indigo-950/20 dark:to-gray-900 px-3.5 py-2.5 text-xs">
+          <div className="flex items-center gap-2 text-blue-900 dark:text-blue-200">
+            <Sparkles className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400" />
+            <span>
+              {interpolate(t('account.lowUsageUpgradeHint'), {
+                nextTier: nextUpgradeLabel,
+              })}
+            </span>
+          </div>
+          <a
+            href="#plans"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-sm transition-all whitespace-nowrap"
+          >
+            <span>
+              {interpolate(t('account.lowUsageUpgradeCta'), {
+                nextTier: nextUpgradeLabel,
+              })}
+            </span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </a>
+        </div>
+      )}
 
       {/* Meta footer: expiry / renewal / cycle reset / manage subscription */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
