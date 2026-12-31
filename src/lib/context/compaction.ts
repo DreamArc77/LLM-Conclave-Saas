@@ -2,6 +2,7 @@ import { streamFromOpenAI } from '@/lib/providers/openai-adapter';
 import { streamFromAnthropic } from '@/lib/providers/anthropic-adapter';
 import { streamFromGemini } from '@/lib/providers/gemini-adapter';
 import { logger } from '@/lib/logger';
+import { recordUsageLogs } from '@/lib/ops/usage-logger';
 import {
   COMPACTION_SUMMARY_LABEL,
   estimateMessagesTokens,
@@ -167,6 +168,21 @@ export async function compactConversation(
       `archived=${messages.length} hasPrior=${!!existingSummary} ` +
       `in=${inputTokens} out=${outputTokens}`
   );
+
+  void recordUsageLogs([
+    {
+      sessionId: 'compact',
+      modelId: utilityModel.modelId,
+      displayName: utilityModel.displayName,
+      taskType: 'compact',
+      inputTokens,
+      outputTokens,
+      cachedTokens: 0,
+      cacheWriteTokens: 0,
+      truncated: false,
+      isError: false,
+    },
+  ]);
 
   return {
     summary: cleaned,

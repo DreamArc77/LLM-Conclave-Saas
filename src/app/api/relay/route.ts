@@ -23,6 +23,7 @@ import {
 import { compactPriorContextIfNeeded } from '@/lib/context/compaction';
 import { buildDebatePromptMessages, type CompletedRound } from '@/lib/context/prompt-blocks';
 import { selectUtilityModel } from '@/lib/context/utility-model';
+import { recordUsageLogs, type UsageLogEntry } from '@/lib/ops/usage-logger';
 import {
   getDebateSystemPrompt,
   getUserRoleLabel,
@@ -238,6 +239,7 @@ export async function POST(req: Request): Promise<Response> {
     let totalInputTokens = 0;
     let totalOutputTokens = 0;
     let totalCachedInputTokens = 0;
+    const usageLogEntries: UsageLogEntry[] = [];
     const hasPresetModel = models.some((m) => m.isPreset);
     const safeQuery = hasPresetModel
       ? truncateOversizedText(query, MAX_PRESET_USER_QUERY_TOKENS, locale)
@@ -437,6 +439,19 @@ export async function POST(req: Request): Promise<Response> {
             clearInterval(modelKeepaliveTimer);
             if (await jobStore.isJobAborted(sessionId)) return;
             logger.error(`[API/relay] Model error (${model.displayName}):`, err);
+            usageLogEntries.push({
+              sessionId,
+              userId: saasUserId,
+              modelId: model.modelId,
+              displayName: model.displayName,
+              taskType: 'debate',
+              inputTokens: modelInputTokens,
+              outputTokens: modelOutputTokens,
+              cachedTokens: modelCachedTokens,
+              cacheWriteTokens: modelCacheWriteTokens,
+              truncated: false,
+              isError: true,
+            });
             // Isolate per-model upstream failures (e.g. rate limit / transient provider error):
             // notify client with a soft per-model notice (never leaking raw backend error details),
             // skip charging credits for this model (refunded automatically in finally), and continue.
@@ -482,6 +497,20 @@ export async function POST(req: Request): Promise<Response> {
             ` maxOut=${maxTokens} truncated=${truncated}`
           );
 
+          usageLogEntries.push({
+            sessionId,
+            userId: saasUserId,
+            modelId: model.modelId,
+            displayName: model.displayName,
+            taskType: 'debate',
+            inputTokens: modelInputTokens,
+            outputTokens: modelOutputTokens,
+            cachedTokens: modelCachedTokens,
+            cacheWriteTokens: modelCacheWriteTokens,
+            truncated,
+            isError: false,
+          });
+
           if (perModelStats[model.id]) {
             perModelStats[model.id].inputTokens += modelInputTokens;
             perModelStats[model.id].outputTokens += modelOutputTokens;
@@ -520,7 +549,9 @@ export async function POST(req: Request): Promise<Response> {
           refund,
           maxRounds,
         };
-        await generateSummary(models, fullContext, safeQuery, startTime, locale, writeRelaySSE, totalCreditCost, usageStats);
+        await generateSummary(models, fullContext, safeQuery, startTime, locale, writeRelaySSE, totalCreditCost, usageStats, (entry) => {
+          usageLogEntries.push({ ...entry, sessionId, userId: saasUserId });
+        });
       }
 
       logger.info(
@@ -540,6 +571,11 @@ export async function POST(req: Request): Promise<Response> {
         await writeRelaySSE({ type: 'error', message });
       } catch { /* job emitter may be gone */ }
     } finally {
+      // Persist token & cost telemetry in one batch (best-effort, never blocks/throws)
+      if (usageLogEntries.length > 0) {
+        await recordUsageLogs(usageLogEntries);
+      }
+
       // Refund the unused portion of the pre-deducted cost (early exit, user stop, fewer rounds)
       if (isSaas && saasUserId && preDeductedCost > totalCreditCost) {
         try {
@@ -581,7 +617,8 @@ async function generateSummary(
   locale: Locale,
   writeRelaySSE: (data: object) => Promise<void>,
   creditCost: number,
-  usageStats?: RelayUsageStats
+  usageStats?: RelayUsageStats,
+  onSummaryUsage?: (entry: Omit<UsageLogEntry, 'sessionId' | 'userId'>) => void
 ): Promise<void> {
   const summaryModel = selectUtilityModel('report', models);
   if (!summaryModel) {
@@ -673,21 +710,42 @@ async function generateSummary(
 
   try {
     let truncated = false;
+    let summaryIn = 0;
+    let summaryOut = 0;
+    let summaryCached = 0;
+    let summaryCacheWrite = 0;
+    const onUsage = (u: { inputTokens: number; outputTokens: number; cachedInputTokens?: number; cacheWriteTokens?: number }) => {
+      summaryIn += u.inputTokens;
+      summaryOut += u.outputTokens;
+      summaryCached += u.cachedInputTokens ?? 0;
+      summaryCacheWrite += u.cacheWriteTokens ?? 0;
+    };
     const onFinish = (result: { truncated: boolean }) => {
       truncated = result.truncated;
     };
     const summaryMaxTokens = summaryModel.isPreset ? SUMMARY_MAX_OUTPUT_TOKENS : undefined;
     switch (summaryModel.protocol) {
       case 'openai-compatible':
-        await streamFromOpenAI({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, reasoningEnabled: false, onFinish });
+        await streamFromOpenAI({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, onUsage, maxTokens: summaryMaxTokens, reasoningEnabled: false, onFinish });
         break;
       case 'anthropic':
-        await streamFromAnthropic({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, onFinish });
+        await streamFromAnthropic({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, onUsage, maxTokens: summaryMaxTokens, onFinish });
         break;
       case 'google-gemini':
-        await streamFromGemini({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, maxTokens: summaryMaxTokens, onFinish });
+        await streamFromGemini({ apiKey: summaryModel.apiKey, baseUrl: summaryModel.baseUrl, model: summaryModel.modelId, messages: [{ role: 'user', content: summaryPrompt }], writeSSE, onUsage, maxTokens: summaryMaxTokens, onFinish });
         break;
     }
+    onSummaryUsage?.({
+      modelId: summaryModel.modelId,
+      displayName: summaryModel.displayName,
+      taskType: 'summary',
+      inputTokens: summaryIn,
+      outputTokens: summaryOut,
+      cachedTokens: summaryCached,
+      cacheWriteTokens: summaryCacheWrite,
+      truncated,
+      isError: false,
+    });
     if (truncated) {
       logger.warn('[API/relay] Summary hit the output cap:', { model: summaryModel.modelId, maxTokens: summaryMaxTokens ?? 'default' });
       await writeRelaySSE({ type: 'content', text: truncationNote(locale) });
